@@ -17,7 +17,8 @@ class FreeKickGame extends FlameGame {
   FreeKickGame(this.wind, this.wet, this.onKick);
   final double wind, wet;
   final void Function(int, int) onKick;
-  Offset? _start, _end;
+  FootballFlick? _flick;
+  double _idleSeconds = 0;
   FootballShot? _shot;
   double _time = 0, _weatherTime = 0;
   bool locked = false;
@@ -26,18 +27,20 @@ class FreeKickGame extends FlameGame {
 
   Offset logical(Offset p) =>
       Offset(p.dx * 400 / size.x, 160 + p.dy * 450 / size.y);
-  bool start(Offset p) {
+  bool start(Offset p, Duration time) {
     if (locked ||
         _shot != null ||
         (logical(p) - FootballShot.project(0, 0, 1)).distance > 95) {
       return false;
     }
-    _start = _end = logical(p);
+    _flick = FootballFlick(logical(p), time);
+    _idleSeconds = 0;
     return true;
   }
 
-  void move(Offset p) {
-    if (_start != null) _end = logical(p);
+  void move(Offset p, Duration time) {
+    _flick?.sample(logical(p), time);
+    _idleSeconds = 0;
   }
 
   void resetShot() {
@@ -46,26 +49,22 @@ class FreeKickGame extends FlameGame {
   }
 
   void cancel() {
-    _start = _end = null;
+    _flick = null;
   }
 
-  FootballShot? _makeShot(Offset delta) {
-    final dx = delta.dx.round(), dy = delta.dy.round();
-    if (dx.abs() > 400 || dy > -45 || dy < -650) return null;
-    return FootballShot(dx, dy, wind, wet);
-  }
-
-  void release(Offset p) {
-    final start = _start;
+  void release(Offset p, Duration time) {
+    final flick = _flick;
     cancel();
-    if (start == null || locked) return;
-    _shot = _makeShot(logical(p) - start);
+    if (flick == null || locked) return;
+    flick.sample(logical(p), time);
+    _shot = flick.shot(time, wind, wet);
     _time = 0;
   }
 
   @override
   void update(double dt) {
     super.update(dt);
+    if (_flick != null) _idleSeconds += dt;
     _weatherTime = (_weatherTime + dt) % 1200;
     final shot = _shot;
     if (shot == null) return;
@@ -210,9 +209,14 @@ class FreeKickGame extends FlameGame {
         bold: true,
       );
     }
-    if (_start != null && _end != null) {
-      final delta = _end! - _start!;
-      final shot = _makeShot(delta);
+    final flick = _flick;
+    final preview = flick?.shot(
+      flick.lastSample + Duration(microseconds: (_idleSeconds * 1e6).round()),
+      wind,
+      wet,
+    );
+    if (flick != null || _shot != null) {
+      final shot = preview;
       if (shot != null) {
         // First half of the flight only; the player still reads the crosswind.
         for (var step = 1; step <= 8; step++) {
@@ -225,7 +229,18 @@ class FreeKickGame extends FlameGame {
           );
         }
       }
-      final power = (-delta.dy / 240).clamp(0.0, 1.0);
+      final current = preview ?? _shot;
+      final power = current?.power ?? 0.0;
+      final bend = current?.bendSlope ?? 0;
+      if (bend.abs() > .025) {
+        text(
+          c,
+          bend > 0 ? 'Hook →' : '← Hook',
+          const Rect.fromLTWH(140, 537, 120, 24),
+          font: 14,
+          bold: true,
+        );
+      }
       final panel = RRect.fromRectAndRadius(
         const Rect.fromLTWH(108, 561, 184, 33),
         const Radius.circular(16),
@@ -258,6 +273,26 @@ class FreeKickGame extends FlameGame {
         ? FootballShot.project(0, 0, 1)
         : FootballShot.project(shot.x(_time), shot.z(_time), shot.h(_time));
     final scale = shot == null ? 1.0 : (18 / (shot.z(_time) + 18));
+    if (shot != null) {
+      final trail = Path();
+      for (var i = 0; i <= 8; i++) {
+        final t = math.max(0.0, _time - (8 - i) * .025);
+        final pos = FootballShot.project(shot.x(t), shot.z(t), shot.h(t));
+        if (i == 0) {
+          trail.moveTo(pos.dx, pos.dy);
+        } else {
+          trail.lineTo(pos.dx, pos.dy);
+        }
+      }
+      c.drawPath(
+        trail,
+        Paint()
+          ..color = const Color(0xa6ffda88)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round,
+      );
+    }
     final shadow = shot == null
         ? FootballShot.project(0, 0, 0)
         : FootballShot.project(shot.x(_time), shot.z(_time), 0);

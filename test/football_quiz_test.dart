@@ -73,6 +73,54 @@ void main() {
       expect(FootballShot(-120, -240, 0, .12).goal, 0);
     },
   );
+  test('release speed adds power and waiting at the tip removes the boost', () {
+    FootballShot straight(int ms, int hold) {
+      final f = FootballFlick(Offset.zero, Duration.zero);
+      f.sample(const Offset(0, -95), Duration(milliseconds: ms));
+      f.sample(const Offset(0, -95), Duration(milliseconds: ms + hold));
+      return f.shot(Duration(milliseconds: ms + hold), 0, 0)!;
+    }
+
+    final slow = straight(500, 0),
+        quick = straight(65, 0),
+        held = straight(65, 180);
+    expect(quick.vz, greaterThan(slow.vz));
+    expect(held.dy, slow.dy);
+    expect(quick.bendSlope, 0);
+    expect(quick.h(quick.crossingTime), greaterThan(slow.h(slow.crossingTime)));
+  });
+  test('opposite hooks through identical endpoints reach different goals', () {
+    FootballShot hook(double side, int steps, double wind) {
+      final f = FootballFlick(Offset.zero, Duration.zero);
+      final points = [
+        Offset.zero,
+        Offset(28 * side, -90),
+        const Offset(0, -180),
+      ];
+      for (var n = 0; n < 2; n++) {
+        for (var i = 1; i <= steps; i++) {
+          f.sample(
+            Offset.lerp(points[n], points[n + 1], i / steps)!,
+            Duration(microseconds: ((n + i / steps) * 200000).round()),
+          );
+        }
+      }
+      return f.shot(const Duration(milliseconds: 400), wind, .06)!;
+    }
+
+    final right = hook(-1, 1, 0), left = hook(1, 1, 0);
+    expect(right.goal, 2);
+    expect(left.goal, 1);
+    expect(right.dx, hook(-1, 12, 0).dx);
+    for (final w in [-10.0, 0.0, 10.0]) {
+      final s = hook(-1, 6, w);
+      final graded = FootballShot(s.dx, s.dy, w, s.wet);
+      expect(s.x(s.crossingTime), closeTo(graded.x(graded.crossingTime), 1e-8));
+      expect(s.goal, graded.goal);
+      final half = s.crossingTime / 2;
+      expect(s.x(half), lessThan(graded.x(half)));
+    }
+  });
   testWidgets(
     'swipe football into an answer and receive captured location XP',
     (tester) async {

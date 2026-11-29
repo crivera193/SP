@@ -196,12 +196,14 @@ class _FootballFieldState extends State<FootballField>
                         onPointerDown: (e) {
                           if (widget.enabled &&
                               pointer == null &&
-                              game.start(e.localPosition)) {
+                              game.start(e.localPosition, e.timeStamp)) {
                             pointer = e.pointer;
                           }
                         },
                         onPointerMove: (e) {
-                          if (pointer == e.pointer) game.move(e.localPosition);
+                          if (pointer == e.pointer) {
+                            game.move(e.localPosition, e.timeStamp);
+                          }
                         },
                         onPointerCancel: (e) {
                           if (pointer == e.pointer) {
@@ -212,7 +214,7 @@ class _FootballFieldState extends State<FootballField>
                         onPointerUp: (e) {
                           if (pointer == e.pointer) {
                             pointer = null;
-                            game.release(e.localPosition);
+                            game.release(e.localPosition, e.timeStamp);
                           }
                         },
                         child: IgnorePointer(child: GameWidget(game: game)),
@@ -227,7 +229,7 @@ class _FootballFieldState extends State<FootballField>
         const Padding(
           padding: EdgeInsets.only(top: 8),
           child: Text(
-            'Swipe up from the ball. Swipe farther for more power.',
+            'Swipe up to aim. Flick faster for power. Finish left or right to bend the kick.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: Color(0xff445750)),
           ),
