@@ -25,7 +25,17 @@ abstract interface class QuizRepository {
   );
 }
 
-class SupabaseQuizRepository implements QuizRepository {
+abstract interface class KickRepository {
+  Future<QuizAttempt> kick(
+    String attempt,
+    String command,
+    int dx,
+    int dy,
+    CampusFix fix,
+  );
+}
+
+class SupabaseQuizRepository implements QuizRepository, KickRepository {
   SupabaseQuizRepository(this.client) : userId = client.auth.currentUser!.id {
     _channel = client.channel(
       'sp-quiz-player:$userId',
@@ -110,7 +120,9 @@ class SupabaseQuizRepository implements QuizRepository {
         QuizLocation.supportedAnimations.join(','),
       );
     } else if (name == 'sp_quiz_begin') {
-      request = request.setHeader('x-sp-quiz-generation', 'on-demand-v1');
+      request = request
+          .setHeader('x-sp-quiz-generation', 'on-demand-v1')
+          .setHeader('x-sp-football', 'v1');
     }
     final value = await request.timeout(const Duration(seconds: 20));
     check();
@@ -140,6 +152,25 @@ class SupabaseQuizRepository implements QuizRepository {
       await _rpc('sp_quiz_begin', {
             'location_id': location,
             'request_id': request,
+            ..._fix(fix),
+          })
+          as Map,
+    ),
+  );
+  @override
+  Future<QuizAttempt> kick(
+    String attempt,
+    String command,
+    int dx,
+    int dy,
+    CampusFix fix,
+  ) async => QuizAttempt.fromJson(
+    Map<String, dynamic>.from(
+      await _rpc('sp_quiz_kick', {
+            'attempt_id': attempt,
+            'command_id': command,
+            'dx': dx,
+            'dy': dy,
             ..._fix(fix),
           })
           as Map,

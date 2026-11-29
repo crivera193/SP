@@ -24,6 +24,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/games/stadium.webp
     - assets/auth/field-notes-map.png
     - assets/campus/
     - assets/icon/

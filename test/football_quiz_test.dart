@@ -1,0 +1,151 @@
+import 'package:campus_app/games/football_shot.dart';
+import 'package:campus_app/map/campus_fix.dart';
+import 'package:campus_app/quizzes/quiz_models.dart';
+import 'package:campus_app/quizzes/quiz_repository.dart';
+import 'package:campus_app/quizzes/quiz_screen.dart';
+import 'package:campus_app/quizzes/quiz_session.dart';
+import 'package:campus_app/quizzes/football_field.dart';
+import 'package:flame/game.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'location_quiz_test.dart' as fixtures;
+
+class FootballTransport extends fixtures.QuizTransport
+    implements KickRepository {
+  (int, int)? received;
+  QuizAttempt state(bool answered) => QuizAttempt.fromJson({
+    'id': 'football',
+    'football': true,
+    'kick_level': 16,
+    'wind': -8.5,
+    'wet': .09,
+    'choices': [
+      'Spacecraft',
+      'Weather balloons',
+      'Submarines',
+      'Migrating birds',
+    ],
+    'prompt': 'UTRGV STARGATE antennas are designed to track ____.',
+    'status': answered ? 'answered' : 'active',
+    'correct': answered ? true : null,
+    'captured': answered,
+    'xp_gain': answered ? 125 : null,
+    'awarded_points': answered ? 1 : null,
+    'hit_goal': answered ? 0 : null,
+    'reward_level': answered ? 16 : null,
+    'server_now': DateTime.now().toIso8601String(),
+    'location': fixtures.location(
+      owner: answered ? 'Blue' : null,
+      revision: answered ? 1 : 0,
+      points: answered ? 1 : 0,
+    ),
+  });
+  @override
+  Future<QuizAttempt> begin(
+    String location,
+    String request,
+    CampusFix fix,
+  ) async => state(false);
+  @override
+  Future<QuizAttempt> kick(
+    String attempt,
+    String command,
+    int dx,
+    int dy,
+    CampusFix fix,
+  ) async {
+    received = (dx, dy);
+    return state(true);
+  }
+}
+
+void main() {
+  test(
+    'crosswind drifts downwind, rain reduces range, and power compensates',
+    () {
+      final calm = FootballShot(-60, -120, 0, 0);
+      final right = FootballShot(-60, -120, -10, 0);
+      expect(right.x(right.crossingTime), lessThan(calm.x(calm.crossingTime)));
+      final wet = FootballShot(-60, -120, 0, .12);
+      expect(calm.goal, 0);
+      expect(wet.goal, -1);
+      expect(FootballShot(-120, -240, 0, .12).goal, 0);
+    },
+  );
+  testWidgets(
+    'swipe football into an answer and receive captured location XP',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await (FontLoader(
+        'Inter',
+      )..addFont(rootBundle.load('assets/fonts/Inter-Variable.ttf'))).load();
+      await (FontLoader('DMSerifDisplay')..addFont(
+            rootBundle.load('assets/fonts/DMSerifDisplay-Regular.ttf'),
+          ))
+          .load();
+      await (FontLoader(
+        'MaterialIcons',
+      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+      final repo = FootballTransport(), key = GlobalKey();
+      final catalog = QuizCatalog(repo);
+      await catalog.load();
+      final session = QuizSession(
+        catalog,
+        'horse',
+        () => fixtures.fix,
+        () => null,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(fontFamily: 'Inter'),
+          home: RepaintBoundary(
+            key: key,
+            child: QuizScreen(session: session),
+          ),
+        ),
+      );
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      expect(find.byType(FootballField), findsOneWidget);
+      await tester.runAsync(
+        () => precacheImage(
+          const AssetImage('assets/games/stadium.webp'),
+          tester.element(find.byType(FootballField)),
+        ),
+      );
+      await tester.pump();
+
+      await tester.pump();
+      await fixtures.capture(tester, key, 'football-wind-390x844');
+      final field = tester.getRect(
+        find.byWidgetPredicate((w) => w is GameWidget),
+      );
+      final start = Offset(
+        field.center.dx,
+        field.top +
+            field.height * (FootballShot.project(0, 0, 1).dy - 160) / 450,
+      );
+      final swipe = await tester.startGesture(start);
+      await swipe.moveBy(
+        Offset(-106 * field.width / 400, -240 * field.height / 450),
+      );
+      await tester.pump();
+      await fixtures.capture(tester, key, 'football-aim-390x844');
+      await swipe.up();
+      for (var i = 0; i < 80; i++) {
+        await tester.pump(const Duration(milliseconds: 25));
+      }
+      expect(repo.received, (-106, -240));
+      expect(find.text('Location captured! +125 XP'), findsOneWidget);
+      await fixtures.capture(tester, key, 'football-receipt-390x844');
+      await tester.pumpWidget(const SizedBox.shrink());
+      session.dispose();
+      catalog.dispose();
+    },
+  );
+}

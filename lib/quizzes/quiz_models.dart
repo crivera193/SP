@@ -6,7 +6,13 @@ import '../teams/game_team.dart';
 /// Adapted from GOTest's live point catalog; SP owns the schema and team data.
 @immutable
 class QuizLocation extends GameSpot {
-  static const supportedAnimations = {'horse', 'plant', 'cats', 'duck', 'butterfly',};
+  static const supportedAnimations = {
+    'horse',
+    'plant',
+    'cats',
+    'duck',
+    'butterfly',
+  };
 
   QuizLocation.fromJson(Map<String, dynamic> j)
     : description = j['description'] as String,
@@ -91,6 +97,14 @@ class TeamScore {
 class QuizAttempt {
   QuizAttempt.fromJson(Map<String, dynamic> j)
     : id = j['id'] as String,
+      football = j['football'] == true,
+      choices = List<String>.unmodifiable(j['choices'] as List? ?? const []),
+      wind = (j['wind'] as num?)?.toDouble() ?? 0,
+      wet = (j['wet'] as num?)?.toDouble() ?? 0,
+      hitGoal = j['hit_goal'] as int?,
+      kickLevel = j['kick_level'] as int?,
+      xpGain = j['xp_gain'] as int?,
+      captured = j['captured'] == true,
       prompt = j['prompt'] as String? ?? '',
       status = j['status'] as String,
       correct = j['correct'] as bool?,
@@ -104,6 +118,21 @@ class QuizAttempt {
       location = QuizLocation.fromJson(
         Map<String, dynamic>.from(j['location'] as Map),
       ) {
+    if (football &&
+        (((active || answered) &&
+                (choices.length != 4 || choices.toSet().length != 4)) ||
+            (answered &&
+                (hitGoal == null ||
+                    hitGoal! < -1 ||
+                    hitGoal! > 3 ||
+                    xpGain == null ||
+                    xpGain! < 0)) ||
+            kickLevel == null ||
+            !wind.isFinite ||
+            wet < 0 ||
+            !wet.isFinite)) {
+      throw const FormatException('Invalid football attempt.');
+    }
     if (answered &&
         (correct == null ||
             awardedPoints == null ||
@@ -113,6 +142,10 @@ class QuizAttempt {
       throw const FormatException('Invalid quiz reward receipt.');
     }
   }
+  final bool football, captured;
+  final List<String> choices;
+  final double wind, wet;
+  final int? hitGoal, kickLevel, xpGain;
   final String id, prompt, status;
   final bool? correct, selected;
   final int? awardedPoints, rewardLevel;

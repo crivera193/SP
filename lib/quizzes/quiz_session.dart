@@ -21,6 +21,7 @@ class QuizSession extends ChangeNotifier {
   bool busy = false, _disposed = false;
   String? error, _command;
   bool? _selected;
+  (int, int)? _swipe;
   CampusFix? _pendingFix;
   bool get retryPending => _command != null;
   QuizLocation? get location => catalog.find(locationId);
@@ -79,7 +80,9 @@ class QuizSession extends ChangeNotifier {
     }
   }
 
-  Future<void> answer(bool selected) async {
+  Future<void> answer(bool selected) => _submit(selected, null);
+  Future<void> kick(int dx, int dy) => _submit(null, (dx, dy));
+  Future<void> _submit(bool? selected, (int, int)? swipe) async {
     if (busy || _disposed || attempt?.active != true || retryPending) return;
     final reason = unavailableReason(), fix = currentFix();
     if (reason != null || fix == null) {
@@ -89,6 +92,7 @@ class QuizSession extends ChangeNotifier {
     }
     _command = quizRequestId();
     _selected = selected;
+    _swipe = swipe;
     _pendingFix = fix;
     await retry();
   }
@@ -98,16 +102,26 @@ class QuizSession extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      final next = await catalog.repository.answer(
-        attempt!.id,
-        _command!,
-        _selected!,
-        currentFix() ?? _pendingFix!,
-      );
+      final swipe = _swipe;
+      final next = swipe != null
+          ? await (catalog.repository as KickRepository).kick(
+              attempt!.id,
+              _command!,
+              swipe.$1,
+              swipe.$2,
+              currentFix() ?? _pendingFix!,
+            )
+          : await catalog.repository.answer(
+              attempt!.id,
+              _command!,
+              _selected!,
+              currentFix() ?? _pendingFix!,
+            );
       if (_disposed) return;
       _accept(next);
       _command = null;
       _selected = null;
+      _swipe = null;
       _pendingFix = null;
     } catch (_) {
       if (!_disposed) {

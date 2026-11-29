@@ -1,3 +1,4 @@
+import 'football_field.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'quiz_models.dart';
@@ -54,10 +55,25 @@ class _QuizScreenState extends State<QuizScreen> {
     }
     final reason = s.unavailableReason();
     return Scaffold(
-      appBar: AppBar(title: Text(point?.name ?? 'Location quiz')),
+      backgroundColor: a?.football == true ? const Color(0xfff8f6ed) : null,
+      appBar: AppBar(
+        backgroundColor: a?.football == true ? const Color(0xff193431) : null,
+        foregroundColor: a?.football == true ? Colors.white : null,
+        title: Text(point?.name ?? 'Location quiz'),
+        actions: [
+          if (a?.football == true)
+            const Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: Icon(
+                Icons.sports_football_outlined,
+                color: Color(0xffffcf83),
+              ),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(a?.football == true ? 16 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -68,17 +84,49 @@ class _QuizScreenState extends State<QuizScreen> {
                 Text(
                   a.prompt,
                   key: const ValueKey('quiz-question'),
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  style: a.football
+                      ? const TextStyle(
+                          fontFamily: 'DMSerifDisplay',
+                          fontSize: 25,
+                          height: 1.14,
+                          color: Color(0xff193431),
+                        )
+                      : Theme.of(context).textTheme.headlineSmall,
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: a.football ? 12 : 20),
                 if (a.answered) ...[
                   Text(
                     a.correct == true
                         ? 'Correct! ${a.awardedPoints} ${a.awardedPoints == 1 ? 'point' : 'points'} saved for your team.'
+                        : a.hitGoal == -1
+                        ? 'Kick missed. No points awarded.'
                         : 'Incorrect. No points awarded.',
                     key: const ValueKey('quiz-result'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
+                  if (a.football)
+                    Card(
+                      color: const Color(0xff193431),
+                      child: ListTile(
+                        leading: Icon(
+                          a.captured ? Icons.flag : Icons.sports_football,
+                          color: const Color(0xffffcf83),
+                        ),
+                        title: Text(
+                          '${a.captured ? "Location captured! " : ""}+${a.xpGain} XP',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        subtitle: Text(
+                          a.hitGoal == null || a.hitGoal! < 0
+                              ? 'Wide of the targets'
+                              : 'Goal ${String.fromCharCode(65 + a.hitGoal!)} · ${a.choices[a.hitGoal!]}',
+                          style: const TextStyle(color: Color(0xffe2e9df)),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   Text(
                     s.cooldownSeconds > 0
@@ -86,20 +134,27 @@ class _QuizScreenState extends State<QuizScreen> {
                         : 'You can open this location again for another quiz.',
                   ),
                 ] else if (a.active) ...[
-                  for (final choice in [true, false])
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: FilledButton(
-                        onPressed: s.busy || s.retryPending || reason != null
-                            ? null
-                            : () => unawaited(s.answer(choice)),
-                        key: ValueKey(choice ? 'quiz-true' : 'quiz-false'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Text(choice ? 'A. True' : 'B. False'),
+                  if (a.football)
+                    FootballField(
+                      key: ValueKey(a.id),
+                      session: s,
+                      enabled: !s.busy && !s.retryPending && reason == null,
+                    )
+                  else
+                    for (final choice in [true, false])
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: FilledButton(
+                          onPressed: s.busy || s.retryPending || reason != null
+                              ? null
+                              : () => unawaited(s.answer(choice)),
+                          key: ValueKey(choice ? 'quiz-true' : 'quiz-false'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Text(choice ? 'A. True' : 'B. False'),
+                          ),
                         ),
                       ),
-                    ),
                 ] else
                   const Text(
                     'This quiz changed. Return to the map and reopen it.',

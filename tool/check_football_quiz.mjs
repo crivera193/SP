@@ -1,0 +1,76 @@
+import {PGlite} from '../tmp/nearby-sql/node_modules/@electric-sql/pglite/dist/index.js';
+import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const db=new PGlite();
+const player=randomUUID();
+const sql=async(query,args=[]) => (await db.query(query,args)).rows;
+const rpc=async(name,args=[]) => (await sql('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') v',args))[0].v;
+try {
+ await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema realtime;
+ create table auth.users(id uuid primary key,email text);
+ create function auth.uid() returns uuid language sql as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('exp',extract(epoch from clock_timestamp()+interval '1 hour')::bigint)$$;
+ create table realtime.messages(extension text);
+ create function realtime.topic() returns text language sql as $$select ''::text$$;
+ create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$select $$;`);
+ const files=['20261108010000_sp_permanent_teams','20261105010000_sp_bluetooth_nearby','20261115010000_sp_friend_communication','20261116010000_sp_offline_friend_directory','20261116020000_sp_durable_offline_friends','20261116030000_sp_short_friend_codes','20261117010000_sp_location_quizzes','20261118010000_sp_bluetooth_contacts','20261118011000_sp_level_quiz_points','20261123010000_sp_generated_location_quizzes','20261123011000_sp_quiz_generation_topics','20261123231500_sp_quiz_rotate_exhausted_topics','20261129010000_sp_football_quiz'];
+ for(const file of files) await db.exec(await readFile(new URL('../supabase/migrations/'+file+'.sql',import.meta.url),'utf8'));
+ await sql('insert into auth.users values($1,$2)',[player,'football@utrgv.edu']);
+ await db.exec("update sp_quiz.locations set latitude=0,longitude=0;update sp_quiz.generation_settings set enabled=true;update sp_quiz.generation_topics set enabled=(id='math-stargate')");
+ const auth=()=>db.exec('set role authenticated');
+ await auth();
+ await sql("select set_config('request.jwt.claim.sub',$1,false),set_config('request.headers',$2,false)",[player,JSON.stringify({'x-sp-football':'v1','x-sp-quiz-generation':'on-demand-v1'})]);
+ await rpc('sp_teams_choose',['math_engineering']);
+ const profile=await rpc('sp_trainer_read');
+ await rpc('sp_trainer_save',['explorer','Explorer','Campus player','fox',profile.profile.revision]);
+ await assert.rejects(rpc('sp_trainer_save',['explorer','Stale','','cat',profile.profile.revision]));
+ const fix=()=>[0,0,3,new Date().toISOString()];
+ const begin=async()=>rpc('sp_quiz_begin',['kitty-island',randomUUID(),...fix()]);
+ const a=await begin();
+ assert.equal(a.status,'generating');assert.equal(a.wind,0);assert.equal(a.wet,0);
+ await db.exec('reset role;set role service_role');
+ const job=await rpc('sp_quiz_generation_claim');assert.equal(job.id,a.id);
+ assert.equal(await rpc('sp_quiz_generation_finish',[a.id,job.token,'UTRGV STARGATE antennas can track submarines.',false]),true);
+ await auth();
+ const ready=await begin();assert.equal(ready.id,a.id);assert.equal(ready.choices.length,4);assert.ok(ready.prompt.includes('____'));assert.equal(ready.correct_goal,undefined);
+ const goal=ready.choices.indexOf('spacecraft');assert.ok(goal>=0);
+ await assert.rejects(rpc('sp_quiz_answer',[a.id,randomUUID(),false,...fix()]));
+ const command=randomUUID(),dx=[-120,-40,40,120][goal];
+ const kick=()=>rpc('sp_quiz_kick',[a.id,command,dx,-240,...fix()]);
+ const receipt=await kick();assert.equal(receipt.correct,true);assert.equal(receipt.captured,true);assert.equal(receipt.xp_gain,125);
+ assert.equal((await kick()).xp_gain,125);
+ const saved=await rpc('sp_trainer_read');assert.equal(saved.profile.avatar_id,'fox');assert.equal(saved.progress.xp,125);assert.equal(saved.progress.captures,1);
+ await db.exec('reset role');
+ assert.equal((await sql('select sp_quiz.training_level($1) lvl',[player]))[0].lvl,2);
+ // A later correct answer while already leading earns no second capture.
+ await db.exec("update sp_quiz.attempts set answered_at=now()-interval '2 hours' where status='answered';update sp_quiz.generation_topics set enabled=(id='math-binary')");
+ await auth();const next=await begin();assert.equal(next.kick_level,2);
+ assert.ok(Math.abs(next.wind)>0);assert.equal((await begin()).wind,next.wind);
+ await db.exec('reset role;set role service_role');
+ const binary=await rpc('sp_quiz_generation_claim');
+ assert.equal(await rpc('sp_quiz_generation_finish',[next.id,binary.token,'The binary number 10001 equals the decimal number 19.',false]),true);
+ await auth();const b=await begin();
+ assert.ok(b.prompt.includes('10001'));assert.ok(b.choices.includes('17'));
+ const sameOwner=await rpc('sp_quiz_kick',[b.id,randomUUID(),[-120,-40,40,120][b.choices.indexOf('17')],-240,...fix()]);
+ assert.equal(sameOwner.xp_gain,25);assert.equal(sameOwner.captured,false);
+ const rival=randomUUID();await db.exec('reset role');await sql('insert into auth.users values($1,$2)',[rival,'rival@utrgv.edu']);
+ await sql("select set_config('request.jwt.claim.sub',$1,false)",[rival]);await auth();
+ await rpc('sp_teams_choose',['health_science']);
+ assert.equal((await rpc('sp_trainer_read')).progress.xp,0);
+ await assert.rejects(rpc('sp_quiz_read',[a.id]));
+ await assert.rejects(sql('select correct_goal from sp_quiz.attempts'));
+ await db.exec("reset role;update sp_quiz.generation_topics set enabled=(id='science-enzymes')");
+ await auth();const rivalAttempt=await begin();await db.exec('reset role;set role service_role');
+ const rivalJob=await rpc('sp_quiz_generation_claim');
+ await rpc('sp_quiz_generation_finish',[rivalAttempt.id,rivalJob.token,'Enzymes lower the activation energy of a reaction.',true]);
+ await auth();const miss=await rpc('sp_quiz_kick',[rivalAttempt.id,randomUUID(),0,-45,...fix()]);
+ assert.equal(miss.hit_goal,-1);assert.equal(miss.correct,false);assert.equal(miss.xp_gain,0);assert.equal(miss.captured,false);
+ await db.exec('reset role');
+ for(const wind of [-14,0,14])for(const wet of [0,.15]){
+  const goals=await sql('select distinct sp_quiz.kick_goal(x,-240,$1,$2) goal from generate_series(-180,180) x',[wind,wet]);
+  for(const target of [0,1,2,3])assert.ok(goals.some(g=>g.goal===target));
+ }
+ console.log('Football quiz, four choices, private key, capture XP, retries, profile conflict, levels and all-weather goals passed.');
+} finally {await db.close();}

@@ -7,6 +7,18 @@ GOTest's existing files and unfinished Bluetooth work were preserved.
 The owner authorized committing and pushing this checked work to SP main using
 crivera193 on November 17.
 
+## Football quizzes and trainer profiles · November 29, 2026
+
+New football-capable clients request four labeled goals. The existing Ollama worker generates its vetted statement using the player's topic. SP snapshots the exact claimed rules, turns the answer into a blank and shuffles four distinct choices. The correct goal stays private. Existing binary attempts retain their original format. Configure extra text distractors in `sp_quiz.choice_distractors`; numerical exercises use distinct numeric alternatives.
+
+Opening an eligible football attempt freezes its wind, wet mass, kick level and XP rates. The higher of the trainer's XP level and existing nearby-friend level sets kick difficulty. Level 1 is calm and dry. The default weather ceiling at level 20 is 11 m/s crosswind and 12% added mass. Read the wind arrow, choose a letter, then swipe from the ball. A longer swipe increases launch speed. Each released legal kick commits one answer, including a miss. The server recalculates the trajectory and returns the saved result on an identical retry.
+
+Football XP starts with the first football attempt. Historical True/False receipts keep their original team awards. SP retains its proximity gate, repeat cooldown, team scores and first-to-score tie resolution. GOTest's trainer defaults give 25 XP for a correct kick and another 100 XP when that kick changes ownership to the player's team, including an initial claim. One question per attempt means there is no separate perfect-series bonus. Twenty XP thresholds start at `100 × (level − 1)²`. The profile provides a revision-checked username, display name, bio, six preset avatars, ranks and milestones. Settings, thresholds and reward records are in SP's private quiz schema. The additive rollout migration is `20261129010000_sp_football_quiz.sql`.
+
+The flight model uses gravity and wind-relative drag linearized at a representative flight speed. A wet ball receives less launch velocity for the same swipe impulse. Wet mass is a game tuning parameter. A mechanical kicking study measured shorter ranges with aerodynamic drag. Water-uptake measurements on association footballs show why construction matters and do not establish an American-football rain coefficient. [Mechanical field-goal study](https://www.physics.unl.edu/~tgay/publications/Pfeifer%20et%20al.%20-%202018%20-%20Investigation%20of%20toppling%20ball%20flight%20in%20American%20.pdf) · [Water-uptake study](https://link.springer.com/article/10.1007/s12283-025-00521-8)
+
+The illustrated dusk stadium is an original generated backdrop. The field, ball, weather and aiming guide are rendered in Flame. Letters match the goals and choices. Wind has a direction and a numerical speed. The aiming guide and power meter give separate feedback while dragging. [EA kicking controls](https://help.ea.com/en/articles/ea-sports-college-football/passing-and-catching/) · [Microsoft gameplay cue guidance](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/103)
+
 ## Behavior
 
 November 18 revision (backend applied; phone verification in progress): correct answers award **1 point below

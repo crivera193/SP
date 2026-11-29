@@ -1,3 +1,4 @@
+import '../trainer/trainer_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'map_screen.dart';
@@ -23,6 +24,13 @@ class MainScreen extends StatelessWidget {
 
       actions: [
         IconButton(
+          tooltip: 'Your player profile',
+          icon: const Icon(Icons.account_circle_outlined),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const TrainerScreen()),
+          ),
+        ),
+        IconButton(
           tooltip: 'Your permanent team',
           icon: const Icon(Icons.groups_outlined),
           onPressed: () {
@@ -36,6 +44,15 @@ class MainScreen extends StatelessWidget {
                   '${team.colorName} team\n\nYour choice stays with this account.',
                 ),
                 actions: [
+                  IconButton(
+                    tooltip: 'Your player profile',
+                    icon: const Icon(Icons.account_circle_outlined),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const TrainerScreen(),
+                      ),
+                    ),
+                  ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text('Close'),
