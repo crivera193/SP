@@ -21,7 +21,10 @@ class _QuizScreenState extends State<QuizScreen> {
     super.initState();
     widget.session.addListener(_changed);
     widget.session.catalog.addListener(_changed);
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _changed());
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _changed();
+      unawaited(widget.session.refreshExpired());
+    });
     unawaited(widget.session.load());
   }
 
@@ -73,6 +76,7 @@ class _QuizScreenState extends State<QuizScreen> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
+          key: ValueKey(a?.id),
           padding: EdgeInsets.all(a?.football == true ? 16 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -80,7 +84,20 @@ class _QuizScreenState extends State<QuizScreen> {
               if (s.busy) const LinearProgressIndicator(),
               if (point == null)
                 const Text('This location has been disabled or removed.'),
+              if (point?.hp != null && point?.maxHp != null) _Health(point!),
+              if (point?.friendly == true)
+                const Text('Your team controls this stop.'),
               if (a != null) ...[
+                if (a.hasRound)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Question ${a.questionNumber} of ${a.roundSize}',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ),
+                if (s.shotSeconds case final int seconds)
+                  Text('$seconds seconds left'),
                 Text(
                   a.prompt,
                   key: const ValueKey('quiz-question'),
@@ -95,50 +112,48 @@ class _QuizScreenState extends State<QuizScreen> {
                 ),
                 SizedBox(height: a.football ? 12 : 20),
                 if (a.answered) ...[
-                  Text(
-                    a.correct == true
-                        ? 'Correct! ${a.awardedPoints} ${a.awardedPoints == 1 ? 'point' : 'points'} saved for your team.'
-                        : a.hitGoal == -1
-                        ? 'Kick missed. No points awarded.'
-                        : 'Incorrect. No points awarded.',
-                    key: const ValueKey('quiz-result'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
                   if (a.football)
-                    Card(
-                      color: const Color(0xff193431),
-                      child: ListTile(
-                        leading: Icon(
-                          a.captured ? Icons.flag : Icons.sports_football,
-                          color: const Color(0xffffcf83),
-                        ),
-                        title: Text(
-                          '${a.captured ? "Location captured! " : ""}+${a.xpGain} XP',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        subtitle: Text(
-                          a.hitGoal == null || a.hitGoal! < 0
-                              ? 'Wide of the targets'
-                              : 'Goal ${String.fromCharCode(65 + a.hitGoal!)} · ${a.choices[a.hitGoal!]}',
-                          style: const TextStyle(color: Color(0xffe2e9df)),
-                        ),
-                      ),
+                    _KickReceipt(a)
+                  else
+                    Text(
+                      a.correct == true
+                          ? 'Correct! ${a.awardedPoints} ${a.awardedPoints == 1 ? 'point' : 'points'} saved for your team.'
+                          : 'Incorrect. No points awarded.',
+                      key: const ValueKey('quiz-result'),
                     ),
                   const SizedBox(height: 12),
-                  Text(
-                    s.cooldownSeconds > 0
-                        ? 'Next quiz in ${s.cooldownSeconds ~/ 60}:${(s.cooldownSeconds % 60).toString().padLeft(2, '0')}'
-                        : 'You can open this location again for another quiz.',
-                  ),
+                  if (a.hasRound && a.finished && s.cooldownSeconds > 0)
+                    Text(
+                      'Attack complete. You can play this stop again in ${s.cooldownSeconds ~/ 60}:${(s.cooldownSeconds % 60).toString().padLeft(2, '0')}.',
+                      key: const ValueKey('attack-cooldown'),
+                    )
+                  else if (a.hasRound && point?.friendly != true)
+                    FilledButton.icon(
+                      onPressed: s.busy || reason != null
+                          ? null
+                          : () => unawaited(s.nextQuestion()),
+                      icon: const Icon(Icons.arrow_forward),
+                      label: Text(
+                        a.finished ? 'Start next round' : 'Next question',
+                      ),
+                    )
+                  else if (!a.hasRound)
+                    Text(
+                      s.cooldownSeconds > 0
+                          ? 'Next quiz in ${s.cooldownSeconds ~/ 60}:${(s.cooldownSeconds % 60).toString().padLeft(2, '0')}'
+                          : 'You can open this location again for another quiz.',
+                    ),
                 ] else if (a.active) ...[
                   if (a.football)
                     FootballField(
                       key: ValueKey(a.id),
                       session: s,
-                      enabled: !s.busy && !s.retryPending && reason == null,
+                      enabled:
+                          !s.busy &&
+                          !s.retryPending &&
+                          point?.friendly != true &&
+                          s.shotSeconds != 0 &&
+                          reason == null,
                     )
                   else
                     for (final choice in [true, false])
@@ -160,7 +175,9 @@ class _QuizScreenState extends State<QuizScreen> {
                     'This quiz changed. Return to the map and reopen it.',
                   ),
               ],
-              if (reason != null && a?.answered != true) Text(reason),
+              if (reason != null &&
+                  (a?.answered != true || a?.hasRound == true))
+                Text(reason),
               if (s.error case final String error) ...[
                 const SizedBox(height: 16),
                 if (error != reason)
@@ -189,6 +206,100 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 }
 
+String _hp(double value) =>
+    value.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
+
+class _Health extends StatelessWidget {
+  const _Health(this.point);
+  final QuizLocation point;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Stop health  ${_hp(point.hp!)} / ${_hp(point.maxHp!)} HP',
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+        const SizedBox(height: 4),
+        LinearProgressIndicator(
+          value: point.hp! / point.maxHp!,
+          minHeight: 6,
+          color: const Color(0xff25756a),
+        ),
+      ],
+    ),
+  );
+}
+
+class _KickReceipt extends StatelessWidget {
+  const _KickReceipt(this.attempt);
+  final QuizAttempt attempt;
+  @override
+  Widget build(BuildContext context) {
+    final a = attempt;
+    final hit = a.hitGoal ?? -1;
+    final title = a.timedOut
+        ? 'Time expired'
+        : hit < 0
+        ? 'Kick missed'
+        : a.correct == true
+        ? 'Correct'
+        : 'Incorrect';
+    return Card(
+      color: const Color(0xff193431),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: DefaultTextStyle(
+          style: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 16,
+            height: 1.35,
+            color: Colors.white,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                key: const ValueKey('quiz-result'),
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Divider(color: Color(0xff79938c)),
+              Text(
+                hit < 0
+                    ? 'Your target: None'
+                    : 'Your target: ${String.fromCharCode(65 + hit)}',
+              ),
+              Text(
+                hit < 0
+                    ? 'Your answer: No selection'
+                    : 'Your answer: ${a.choices[hit]}',
+              ),
+              if (a.damage != null) Text('Damage: ${_hp(a.damage!)} HP'),
+              Text(
+                '+${a.xpGain} XP',
+                style: const TextStyle(
+                  color: Color(0xffffcf83),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (a.captured)
+                Text(
+                  'Stop captured by ${a.location.owner?.displayName ?? 'your team'}',
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class QuizScoreboard extends StatelessWidget {
   const QuizScoreboard({super.key, required this.location});
   final QuizLocation location;
@@ -207,6 +318,8 @@ class QuizScoreboard extends StatelessWidget {
             Text(
               location.owner == null
                   ? 'Unclaimed location'
+                  : location.hp != null
+                  ? 'Controlled by ${location.owner!.displayName}'
                   : 'Leader: ${location.owner!.displayName}',
               key: const ValueKey('quiz-owner'),
               style: Theme.of(context).textTheme.titleMedium,

@@ -15,7 +15,8 @@ class QuizSession extends ChangeNotifier {
   final String locationId;
   final CampusFix? Function() currentFix;
   final String? Function() unavailableReason;
-  final String _request = quizRequestId();
+  String _request = quizRequestId();
+  String? _previousQuestion;
   final _clock = Stopwatch();
   QuizAttempt? attempt;
   bool busy = false, _disposed = false;
@@ -35,9 +36,42 @@ class QuizSession extends ChangeNotifier {
         .clamp(0, 86400);
   }
 
+  int? get shotSeconds {
+    final a = attempt;
+    if (a == null || a.deadline == null || !a.active) return null;
+    return ((a.deadline!.difference(a.serverNow).inMilliseconds -
+                _clock.elapsedMilliseconds) /
+            1000)
+        .ceil()
+        .clamp(0, 3600);
+  }
+
+  int _nextReadMs = 0;
+  Future<void> refreshExpired() async {
+    if (_disposed ||
+        busy ||
+        retryPending ||
+        shotSeconds != 0 ||
+        _clock.elapsedMilliseconds < _nextReadMs)
+      return;
+    busy = true;
+    try {
+      _accept(
+        await (catalog.repository as KickRepository).readAttempt(attempt!.id),
+      );
+    } catch (_) {
+      _nextReadMs = _clock.elapsedMilliseconds + 3000;
+      error = 'Checking the result with the server.';
+    } finally {
+      busy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
   void _accept(QuizAttempt next) {
     if (_disposed) return;
     attempt = next;
+    _nextReadMs = 0;
     _clock
       ..reset()
       ..start();
@@ -45,8 +79,28 @@ class QuizSession extends ChangeNotifier {
     error = null;
   }
 
+  Future<void> nextQuestion() async {
+    final answered = attempt;
+    if (_disposed ||
+        busy ||
+        retryPending ||
+        answered == null ||
+        !answered.answered ||
+        !answered.hasRound ||
+        location?.friendly == true ||
+        (answered.finished && cooldownSeconds > 0)) {
+      return;
+    }
+    if (_previousQuestion != answered.id) {
+      _request = quizRequestId();
+      _previousQuestion = answered.id;
+    }
+    await load();
+  }
+
   Future<void> load() async {
     if (busy || _disposed) return;
+    if (location?.friendly == true && !retryPending) return;
     if (retryPending) {
       await retry();
       return;
@@ -61,7 +115,15 @@ class QuizSession extends ChangeNotifier {
     notifyListeners();
     try {
       final repository = catalog.repository;
-      var next = await repository.begin(locationId, _request, fix);
+      final previous = _previousQuestion;
+      var next = previous == null
+          ? await repository.begin(locationId, _request, fix)
+          : await (repository as KickRepository).nextQuestion(
+              locationId,
+              _request,
+              previous,
+              fix,
+            );
       if (next.generating && repository is SupabaseQuizRepository) {
         next = await repository.waitUntilReady(next.id);
       }
@@ -83,7 +145,13 @@ class QuizSession extends ChangeNotifier {
   Future<void> answer(bool selected) => _submit(selected, null);
   Future<void> kick(int dx, int dy) => _submit(null, (dx, dy));
   Future<void> _submit(bool? selected, (int, int)? swipe) async {
-    if (busy || _disposed || attempt?.active != true || retryPending) return;
+    if (busy ||
+        _disposed ||
+        attempt?.active != true ||
+        location?.friendly == true ||
+        shotSeconds == 0 ||
+        retryPending)
+      return;
     final reason = unavailableReason(), fix = currentFix();
     if (reason != null || fix == null) {
       error = reason ?? 'A fresh GPS position is required.';

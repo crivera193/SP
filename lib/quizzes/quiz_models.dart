@@ -28,6 +28,9 @@ class QuizLocation extends GameSpot {
       owner = j['owner'] == null
           ? null
           : GameTeam.fromJson(Map<String, dynamic>.from(j['owner'] as Map)),
+      hp = (j['hp'] as num?)?.toDouble(),
+      maxHp = (j['max_hp'] as num?)?.toDouble(),
+      friendly = j['friendly'] == true,
       scores = List.unmodifiable(
         (j['scores'] as List).map(
           (s) => TeamScore.fromJson(Map<String, dynamic>.from(s as Map)),
@@ -70,6 +73,8 @@ class QuizLocation extends GameSpot {
       throw const FormatException('Invalid quiz location.');
     }
   }
+  final double? hp, maxHp;
+  final bool friendly;
   final String description, animation;
   final GameTeam? owner;
   final List<TeamScore> scores;
@@ -103,7 +108,12 @@ class QuizAttempt {
       wet = (j['wet'] as num?)?.toDouble() ?? 0,
       hitGoal = j['hit_goal'] as int?,
       kickLevel = j['kick_level'] as int?,
+      questionNumber = j['question_number'] as int?,
+      roundSize = j['round_size'] as int?,
       xpGain = j['xp_gain'] as int?,
+      damage = (j['damage'] as num?)?.toDouble(),
+      deadline = DateTime.tryParse(j['deadline'] as String? ?? ''),
+      timedOut = j['timed_out'] == true,
       captured = j['captured'] == true,
       prompt = j['prompt'] as String? ?? '',
       status = j['status'] as String,
@@ -118,6 +128,13 @@ class QuizAttempt {
       location = QuizLocation.fromJson(
         Map<String, dynamic>.from(j['location'] as Map),
       ) {
+    if ((questionNumber == null) != (roundSize == null) ||
+        (hasRound &&
+            (roundSize! < 4 ||
+                questionNumber! < 1 ||
+                questionNumber! > roundSize!))) {
+      throw const FormatException('Invalid quiz round.');
+    }
     if (football &&
         (((active || answered) &&
                 (choices.length != 4 || choices.toSet().length != 4)) ||
@@ -142,7 +159,13 @@ class QuizAttempt {
       throw const FormatException('Invalid quiz reward receipt.');
     }
   }
-  final bool football, captured;
+  final int? questionNumber, roundSize;
+  bool get hasRound => questionNumber != null && roundSize != null;
+  bool get lastQuestion => hasRound && questionNumber == roundSize;
+  bool get finished => lastQuestion || captured;
+  final bool football, captured, timedOut;
+  final double? damage;
+  final DateTime? deadline;
   final List<String> choices;
   final double wind, wet;
   final int? hitGoal, kickLevel, xpGain;

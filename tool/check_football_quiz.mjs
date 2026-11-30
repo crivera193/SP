@@ -15,7 +15,7 @@ try {
  create table realtime.messages(extension text);
  create function realtime.topic() returns text language sql as $$select ''::text$$;
  create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$select $$;`);
- const files=['20261108010000_sp_permanent_teams','20261105010000_sp_bluetooth_nearby','20261115010000_sp_friend_communication','20261116010000_sp_offline_friend_directory','20261116020000_sp_durable_offline_friends','20261116030000_sp_short_friend_codes','20261117010000_sp_location_quizzes','20261118010000_sp_bluetooth_contacts','20261118011000_sp_level_quiz_points','20261123010000_sp_generated_location_quizzes','20261123011000_sp_quiz_generation_topics','20261123231500_sp_quiz_rotate_exhausted_topics','20261129010000_sp_football_quiz'];
+ const files=['20261108010000_sp_permanent_teams','20261105010000_sp_bluetooth_nearby','20261115010000_sp_friend_communication','20261116010000_sp_offline_friend_directory','20261116020000_sp_durable_offline_friends','20261116030000_sp_short_friend_codes','20261117010000_sp_location_quizzes','20261118010000_sp_bluetooth_contacts','20261118011000_sp_level_quiz_points','20261123010000_sp_generated_location_quizzes','20261123011000_sp_quiz_generation_topics','20261123231500_sp_quiz_rotate_exhausted_topics','20261129010000_sp_football_quiz','20261129020000_sp_football_rounds'];
  for(const file of files) await db.exec(await readFile(new URL('../supabase/migrations/'+file+'.sql',import.meta.url),'utf8'));
  await sql('insert into auth.users values($1,$2)',[player,'football@utrgv.edu']);
  await db.exec("update sp_quiz.locations set latitude=0,longitude=0;update sp_quiz.generation_settings set enabled=true;update sp_quiz.generation_topics set enabled=(id='math-stargate')");
@@ -72,5 +72,131 @@ try {
   const goals=await sql('select distinct sp_quiz.kick_goal(x,-240,$1,$2) goal from generate_series(-180,180) x',[wind,wet]);
   for(const target of [0,1,2,3])assert.ok(goals.some(g=>g.goal===target));
  }
- console.log('Football quiz, four choices, private key, capture XP, retries, profile conflict, levels and all-weather goals passed.');
+ const roundPlayer=randomUUID();
+ await sql('insert into auth.users values($1,$2)',[roundPlayer,'round@utrgv.edu']);
+ await sql("select set_config('request.jwt.claim.sub',$1,false)",[roundPlayer]);
+ await db.exec("update sp_quiz.generation_topics set enabled=(id='math-binary')");
+ await auth();await rpc('sp_teams_choose',['math_engineering']);
+ const round=(request,previous=null,coords=fix())=>rpc('sp_quiz_round',['kitty-island',request,previous,...coords]);
+ // Opening with the new client replaces an unanswered binary question only for this player.
+ await sql("select set_config('request.headers','{}',false)");
+ const legacy=await begin();
+ await sql("select set_config('request.headers',$1,false)",[JSON.stringify({'x-sp-football':'v1','x-sp-quiz-generation':'on-demand-v1'})]);
+ let entry=await round(randomUUID());assert.notEqual(entry.id,legacy.id);
+ assert.equal((await rpc('sp_quiz_read',[legacy.id])).status,'retired');
+ const prompts=new Set();
+ for(let n=1;n<=4;n++){
+  assert.equal(entry.question_number,n);assert.equal(entry.round_size,4);
+  await assert.rejects(round(randomUUID(),entry.id));
+  await db.exec('reset role;set role service_role');
+  const job=await rpc('sp_quiz_generation_claim');assert.equal(job.id,entry.id);
+  const value=20+n, bits=value.toString(2);
+  assert.equal(await rpc('sp_quiz_generation_finish',[entry.id,job.token,`The binary number ${bits} equals the decimal number ${value}.`,true]),true);
+  await auth();const active=await round(randomUUID());assert.equal(active.id,entry.id);
+  prompts.add(active.prompt);assert.equal(active.choices.length,4);
+  const score=await rpc('sp_quiz_kick',[active.id,randomUUID(),[-120,-40,40,120][active.choices.indexOf(String(value))],-240,...fix()]);
+  assert.equal(score.correct,true);assert.equal(score.question_number,n);
+  if(n===1){
+   await db.exec("reset role;update sp_quiz.progression_settings set questions_per_round=6");
+   await sql("update sp_quiz.attempts set answered_at=now()-interval '2 hours' where id=$1",[entry.id]);
+   await auth();
+  }
+  assert.equal((await round(randomUUID())).id,entry.id);
+  await assert.rejects(round(randomUUID(),entry.id,[1,1,3,new Date().toISOString()]));
+  const request=randomUUID(), parent=entry.id;
+  entry=await round(request,parent);
+  assert.equal((await round(request,parent)).id,entry.id);
+  assert.equal((await round(randomUUID(),parent)).id,entry.id);
+ }
+ assert.equal(prompts.size,4);assert.equal(entry.question_number,1);assert.equal(entry.round_size,6);
+ console.log('Football physics, rewards, four-question progression, round rollover, resume, GPS and duplicate Next passed.');
+ await db.exec('reset role');
+ await db.exec(await readFile(new URL('../supabase/migrations/20261129030000_sp_territory_health.sql',import.meta.url),'utf8'));
+ await db.exec("update sp_quiz.progression_settings set questions_per_round=4");
+ const site='kitty-island';
+ const hp=async()=> (await sql("select hp::float8 hp,owner_team_id owner from sp_quiz.locations where id=$1",[site]))[0];
+ const actor=async(id)=>{await sql("select set_config('request.jwt.claim.sub',$1,false)",[id]);await auth();};
+ await db.exec("update sp_quiz.attempts set locked_until=null");
+ await actor(roundPlayer);
+ await assert.rejects(round(randomUUID()),/controls this stop/);
+ await db.exec('reset role');
+ const attackers=[];
+ for(let i=0;i<5;i++){
+   const id=randomUUID();
+   await sql('insert into auth.users values($1,$2)',[id,'hp'+i+'@utrgv.edu']);
+   await actor(id);await rpc('sp_teams_choose',['health_science']);attackers.push(id);
+   await db.exec('reset role');
+ }
+ // Isolate older worker jobs before exercising the new rules.
+ await db.exec("update sp_quiz.attempts set status='retired' where status='generating'");
+ await db.exec("update sp_quiz.generation_topics set enabled=(id='math-binary')");
+ await db.exec("update sp_quiz.generation_topics set team_id='health_science' where id='math-binary'");
+ const attack=async(id)=>{
+   await actor(id);
+   const q=await round(randomUUID());
+   await db.exec('reset role');
+   return q;
+ };
+ const prime=async(q)=>{
+   await db.exec('set role service_role');
+   const job=await rpc('sp_quiz_generation_claim'); assert.equal(job.id,q.id);
+   const val=20+q.question_number;
+   assert.equal(await rpc('sp_quiz_generation_finish',[q.id,job.token,'The binary number '+val.toString(2)+' equals the decimal number '+val+'.',true]),true);
+   await db.exec('reset role');
+ };
+ let last;
+ for(let playerIndex=0;playerIndex<4;playerIndex++){
+   const id=attackers[playerIndex];
+   let q=await attack(id);
+   for(let n=1;n<=4;n++){
+     assert.equal(q.question_number,n);await prime(q);
+     await actor(id);
+     const live=await rpc('sp_quiz_read',[q.id]);
+     assert.ok(Date.parse(live.deadline)>Date.parse(live.server_now),JSON.stringify(live));assert.equal(live.location.friendly,false);
+     const command=randomUUID(),dx=[-120,-40,40,120][live.choices.indexOf(String(20+n))];
+     const send=()=>rpc('sp_quiz_kick',[q.id,command,dx,-240,...fix()]);
+     const saved=await send();
+     assert.equal(saved.damage,6.25);assert.equal(saved.correct,true);
+     assert.equal((await send()).damage,saved.damage);
+     const capture=playerIndex===3 && n===4;
+     assert.equal(saved.captured,capture);
+     assert.equal(saved.location.hp,capture?100:100-6.25*(4*playerIndex+n));
+     assert.equal(saved.location.owner.id,capture?'health_science':'math_engineering');
+     if(n<4){
+       assert.equal(saved.retry_at,null);
+       q=await round(randomUUID(),q.id);
+     } else {
+       assert.ok(Math.abs(Date.parse(saved.retry_at)-Date.parse(saved.server_now)-600000)<2000);
+       assert.equal((await round(randomUUID(),q.id)).id,q.id);
+       assert.equal((await begin()).id,q.id);
+       last=q;
+     }
+     await db.exec('reset role');
+   }
+ }
+ assert.deepEqual(await hp(),{hp:100,owner:'health_science'});
+ await actor(attackers[0]);assert.equal((await begin()).question_number,4);
+ await db.exec('reset role');
+ await db.exec("update sp_quiz.locations set owner_team_id=null where id='kitty-island'");
+ let q=await attack(attackers[4]);
+ for(let n=1;n<=4;n++){
+   await prime(q);
+   if(n===2 || n===4) await sql("update sp_quiz.attempts set deadline=clock_timestamp()-interval '1 second' where id=$1",[q.id]);
+   await actor(attackers[4]);
+   let saved=await rpc('sp_quiz_read',[q.id]);
+   if(n===1 || n===3){
+     const dx=n===1?0:[-120,-40,40,120][(saved.choices.indexOf(String(20+n))+1)%4];
+     saved=await rpc('sp_quiz_kick',[q.id,randomUUID(),dx,n===1?-45:-240,...fix()]);
+   } else assert.equal(saved.timed_out,true);
+   assert.equal(saved.damage,0);assert.equal(saved.location.hp,100);
+   if(n<4)q=await round(randomUUID(),q.id);
+   else assert.equal((await begin()).id,q.id);
+   await db.exec('reset role');
+ }
+ await sql("update sp_quiz.attempts set locked_until=now()-interval '1 second' where id=$1",[q.id]);
+ await actor(attackers[4]);const request=randomUUID(),newRound=await round(request);
+ assert.equal(newRound.question_number,1);assert.notEqual(newRound.id,q.id);
+ assert.equal((await round(request)).id,newRound.id);
+ const other=await rpc('sp_quiz_round',['monstera',randomUUID(),null,...fix()]);assert.equal(other.question_number,1);
+ console.log('Territory verified: 16 damaging kicks, one capture and refill, duplicate receipts, correct/miss/wrong/timeout, cooldown persistence and expiry, friendly protection and separate stops.');
 } finally {await db.close();}

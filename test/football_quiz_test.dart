@@ -14,8 +14,25 @@ import 'location_quiz_test.dart' as fixtures;
 class FootballTransport extends fixtures.QuizTransport
     implements KickRepository {
   (int, int)? received;
+  int question = 1;
+  bool correct = true;
+  @override
+  Future<QuizAttempt> readAttempt(String id) async => state(true);
+  @override
+  Future<QuizAttempt> nextQuestion(
+    String location,
+    String request,
+    String previous,
+    CampusFix fix,
+  ) async {
+    question++;
+    return state(false);
+  }
+
   QuizAttempt state(bool answered) => QuizAttempt.fromJson({
-    'id': 'football',
+    'id': 'football-$question',
+    'question_number': question,
+    'round_size': 4,
     'football': true,
     'kick_level': 16,
     'wind': -8.5,
@@ -28,18 +45,23 @@ class FootballTransport extends fixtures.QuizTransport
     ],
     'prompt': 'UTRGV STARGATE antennas are designed to track ____.',
     'status': answered ? 'answered' : 'active',
-    'correct': answered ? true : null,
-    'captured': answered,
-    'xp_gain': answered ? 125 : null,
-    'awarded_points': answered ? 1 : null,
+    'correct': answered ? correct : null,
+    'captured': false,
+    'damage': answered ? (correct ? 6.25 : 0) : null,
+    'xp_gain': answered ? (correct ? 25 : 0) : null,
+    'awarded_points': answered ? (correct ? 1 : 0) : null,
     'hit_goal': answered ? 0 : null,
     'reward_level': answered ? 16 : null,
     'server_now': DateTime.now().toIso8601String(),
-    'location': fixtures.location(
-      owner: answered ? 'Blue' : null,
-      revision: answered ? 1 : 0,
-      points: answered ? 1 : 0,
-    ),
+    'location': {
+      ...fixtures.location(
+        owner: answered ? 'Blue' : null,
+        revision: answered ? 1 : 0,
+        points: answered ? 1 : 0,
+      ),
+      'hp': answered ? 93.75 : 100,
+      'max_hp': 100,
+    },
   });
   @override
   Future<QuizAttempt> begin(
@@ -122,7 +144,7 @@ void main() {
     }
   });
   testWidgets(
-    'swipe football into an answer and receive captured location XP',
+    'swipe football into an answer and receive server damage and advance immediately',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -189,8 +211,23 @@ void main() {
         await tester.pump(const Duration(milliseconds: 25));
       }
       expect(repo.received, (-106, -240));
-      expect(find.text('Location captured! +125 XP'), findsOneWidget);
+      expect(find.text('Correct'), findsOneWidget);
+      expect(find.text('Your target: A'), findsOneWidget);
+      expect(find.text('Your answer: Spacecraft'), findsOneWidget);
+      expect(find.text('Damage: 6.25 HP'), findsOneWidget);
       await fixtures.capture(tester, key, 'football-receipt-390x844');
+      expect(find.text('Question 1 of 4'), findsOneWidget);
+      await tester.ensureVisible(find.text('Next question'));
+      await tester.tap(find.text('Next question'));
+      await tester.pump();
+      expect(find.text('Question 2 of 4'), findsOneWidget);
+      expect(find.byType(FootballField), findsOneWidget);
+      repo.correct = false;
+      await session.kick(-106, -240);
+      await tester.pump();
+      expect(find.text('Incorrect'), findsOneWidget);
+      expect(find.text('Damage: 0 HP'), findsOneWidget);
+      await fixtures.capture(tester, key, 'football-incorrect-390x844');
       await tester.pumpWidget(const SizedBox.shrink());
       session.dispose();
       catalog.dispose();

@@ -26,6 +26,13 @@ abstract interface class QuizRepository {
 }
 
 abstract interface class KickRepository {
+  Future<QuizAttempt> readAttempt(String id);
+  Future<QuizAttempt> nextQuestion(
+    String location,
+    String request,
+    String previous,
+    CampusFix fix,
+  );
   Future<QuizAttempt> kick(
     String attempt,
     String command,
@@ -85,10 +92,7 @@ class SupabaseQuizRepository implements QuizRepository, KickRepository {
           Future<QuizAttempt?>.delayed(Duration(seconds: delay), () => null),
         ]);
         if (result != null) return result;
-        final recovered = await _rpc('sp_quiz_read', {'attempt_id': id});
-        final attempt = QuizAttempt.fromJson(
-          Map<String, dynamic>.from(recovered as Map),
-        );
+        final attempt = await readAttempt(id);
         if (!attempt.generating) return attempt;
       }
       throw TimeoutException('The quiz is still being generated.');
@@ -97,6 +101,13 @@ class SupabaseQuizRepository implements QuizRepository, KickRepository {
       await subscription.cancel();
     }
   }
+
+  @override
+  Future<QuizAttempt> readAttempt(String id) async => QuizAttempt.fromJson(
+    Map<String, dynamic>.from(
+      await _rpc('sp_quiz_read', {'attempt_id': id}) as Map,
+    ),
+  );
 
   void dispose() {
     _closed = true;
@@ -119,7 +130,7 @@ class SupabaseQuizRepository implements QuizRepository, KickRepository {
         'x-sp-quiz-animations',
         QuizLocation.supportedAnimations.join(','),
       );
-    } else if (name == 'sp_quiz_begin') {
+    } else if (name == 'sp_quiz_round') {
       request = request
           .setHeader('x-sp-quiz-generation', 'on-demand-v1')
           .setHeader('x-sp-football', 'v1');
@@ -143,13 +154,26 @@ class SupabaseQuizRepository implements QuizRepository, KickRepository {
           )
           .toList();
   @override
-  Future<QuizAttempt> begin(
+  Future<QuizAttempt> begin(String location, String request, CampusFix fix) =>
+      _round(location, request, null, fix);
+
+  @override
+  Future<QuizAttempt> nextQuestion(
     String location,
     String request,
+    String previous,
+    CampusFix fix,
+  ) => _round(location, request, previous, fix);
+
+  Future<QuizAttempt> _round(
+    String location,
+    String request,
+    String? previous,
     CampusFix fix,
   ) async => QuizAttempt.fromJson(
     Map<String, dynamic>.from(
-      await _rpc('sp_quiz_begin', {
+      await _rpc('sp_quiz_round', {
+            'previous_attempt': previous,
             'location_id': location,
             'request_id': request,
             ..._fix(fix),
