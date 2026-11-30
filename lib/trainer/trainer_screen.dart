@@ -425,6 +425,8 @@ class _TrainerScreenState extends State<TrainerScreen>
                         ),
                       ),
                     const SizedBox(height: 16),
+                    StopBadgeCollection(d.stickers, stickers: true),
+                    const SizedBox(height: 16),
                     StopBadgeCollection(d.badges),
                     if (widget.repository == null)
                       ExpansionTile(

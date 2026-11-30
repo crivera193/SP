@@ -12,6 +12,7 @@ class TrainerSnapshot {
     this.settings,
     this.avatars, [
     this.badges = const [],
+    this.stickers = const [],
   ]) {
     if (levels.isEmpty || levels.first['min_xp'] != 0 || ranks.isEmpty) {
       throw const FormatException('Progression catalog unavailable.');
@@ -39,8 +40,9 @@ class TrainerSnapshot {
     Map<String, dynamic>.from(j['settings']),
     (j['avatars'] as List).map((v) => Map<String, dynamic>.from(v)).toList(),
     StopBadge.list(j['stop_badges']),
+    StopBadge.list(j['duck_stickers']),
   );
-  final List<StopBadge> badges;
+  final List<StopBadge> badges, stickers;
   final Map<String, dynamic> profile, progress, settings;
   final List<Map<String, dynamic>> levels, ranks, achievements;
   final List<Map<String, dynamic>> avatars;

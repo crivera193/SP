@@ -290,6 +290,14 @@ class _KickReceipt extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              if (a.duckSticker case final sticker?)
+                Row(
+                  children: [
+                    BadgeMedal(sticker, key: ValueKey(a.id), celebrate: true),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('${sticker.name} sticker earned')),
+                  ],
+                ),
               if (a.badgeEarned)
                 Row(
                   children: [

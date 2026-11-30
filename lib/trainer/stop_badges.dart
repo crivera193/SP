@@ -3,13 +3,15 @@ import 'package:lottie/lottie.dart';
 import '../teams/game_team.dart';
 
 class StopBadge {
-  const StopBadge(this.id, this.name, this.animation);
+  const StopBadge(this.id, this.name, this.animation, {this.quantity = 1});
   factory StopBadge.fromJson(Map<String, dynamic> json) => StopBadge(
     json['id'] as String,
     json['name'] as String,
     json['animation'] as String,
+    quantity: json['quantity'] as int? ?? 1,
   );
   final String id, name, animation;
+  final int quantity;
   static List<StopBadge> list(dynamic rows) => [
     for (final row in rows as List? ?? const [])
       StopBadge.fromJson(Map<String, dynamic>.from(row as Map)),
@@ -103,15 +105,24 @@ class _BadgeMedalState extends State<BadgeMedal>
 }
 
 class StopBadgeCollection extends StatelessWidget {
-  const StopBadgeCollection(this.badges, {super.key});
+  const StopBadgeCollection(this.badges, {super.key, this.stickers = false});
   final List<StopBadge> badges;
+  final bool stickers;
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text('Location badges', style: Theme.of(context).textTheme.titleLarge),
+      Text(
+        stickers ? 'Duck stickers' : 'Location badges',
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
       const SizedBox(height: 8),
-      if (badges.isEmpty) const Text('No locations captured yet.'),
+      if (badges.isEmpty)
+        Text(
+          stickers
+              ? 'Capture a stop to earn a duck sticker.'
+              : 'No locations captured yet.',
+        ),
       Wrap(
         spacing: 12,
         runSpacing: 12,
@@ -122,7 +133,12 @@ class StopBadgeCollection extends StatelessWidget {
               child: Column(
                 children: [
                   BadgeMedal(badge, key: ValueKey(badge.id)),
-                  Text(badge.name, textAlign: TextAlign.center),
+                  Text(
+                    badge.quantity > 1
+                        ? '${badge.name} ×${badge.quantity}'
+                        : badge.name,
+                    textAlign: TextAlign.center,
+                  ),
                 ],
               ),
             ),

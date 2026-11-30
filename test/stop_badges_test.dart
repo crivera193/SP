@@ -45,6 +45,21 @@ void main() {
                   'major': 'Reading',
                   'level': 4,
                   'team': fixture.team('Math and Engineering', '#ff9292'),
+                  'duck_stickers': [
+                    for (final style in [
+                      'christmas',
+                      'hearts',
+                      'angry',
+                      'happy',
+                      'shiny',
+                    ])
+                      {
+                        'id': style,
+                        'name': '$style duck',
+                        'animation': 'duck-$style',
+                        'quantity': style == 'happy' ? 2 : 1,
+                      },
+                  ],
                   'badges': [
                     for (final item in landmarks.entries)
                       {
@@ -60,7 +75,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      for (final id in landmarks.keys) {
+      for (final id in [
+        ...landmarks.keys,
+        for (final s in ['christmas', 'hearts', 'angry', 'happy', 'shiny'])
+          'duck-$s',
+      ]) {
         await tester.runAsync(
           () => AssetLottie('assets/animations/badges/$id.json').load(),
         );
@@ -75,7 +94,9 @@ void main() {
       expect(find.text('@alex'), findsOneWidget);
       expect(find.text('Major: Reading'), findsOneWidget);
       expect(find.text('Trainer level 4'), findsOneWidget);
-      expect(find.byType(BadgeMedal), findsNWidgets(5));
+      expect(find.byType(BadgeMedal), findsNWidgets(10));
+      expect(find.text('Duck stickers'), findsOneWidget);
+      expect(find.text('happy duck ×2'), findsOneWidget);
       expect(find.text('Edit profile'), findsNothing);
       await fixture.capture(tester, key, 'location-badge-public-profile');
       await tester.tap(find.byType(BadgeMedal).first);

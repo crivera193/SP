@@ -16,6 +16,7 @@ class FootballTransport extends fixtures.QuizTransport
   (int, int)? received;
   int question = 1;
   bool correct = true;
+  bool winningKick = false;
   @override
   Future<QuizAttempt> readAttempt(String id) async => state(true);
   @override
@@ -46,9 +47,21 @@ class FootballTransport extends fixtures.QuizTransport
     'prompt': 'UTRGV STARGATE antennas are designed to track ____.',
     'status': answered ? 'answered' : 'active',
     'correct': answered ? correct : null,
-    'captured': false,
+    'captured': answered && winningKick,
+    if (answered && winningKick)
+      'duck_sticker': {
+        'id': 'hearts',
+        'name': 'Hearts Duck',
+        'animation': 'duck-hearts',
+      },
     'damage': answered ? (correct ? 6.25 : 0) : null,
-    'xp_gain': answered ? (correct ? 25 : 0) : null,
+    'xp_gain': answered
+        ? (winningKick
+              ? 125
+              : correct
+              ? 25
+              : 0)
+        : null,
     'awarded_points': answered ? (correct ? 1 : 0) : null,
     'hit_goal': answered ? 0 : null,
     'reward_level': answered ? 16 : null,
@@ -59,7 +72,7 @@ class FootballTransport extends fixtures.QuizTransport
         revision: answered ? 1 : 0,
         points: answered ? 1 : 0,
       ),
-      'hp': answered ? 93.75 : 100,
+      'hp': answered && !winningKick ? 93.75 : 100,
       'max_hp': 100,
     },
   });
@@ -143,6 +156,29 @@ void main() {
       expect(s.x(half), lessThan(graded.x(half)));
     }
   });
+  testWidgets(
+    'a winning kick shows its saved duck sticker on the capture receipt',
+    (tester) async {
+      final repo = FootballTransport()..winningKick = true;
+      final catalog = QuizCatalog(repo);
+      await catalog.load();
+      final session = QuizSession(
+        catalog,
+        'horse',
+        () => fixtures.fix,
+        () => null,
+      );
+      await tester.pumpWidget(MaterialApp(home: QuizScreen(session: session)));
+      await tester.pump();
+      await session.kick(-106, -240);
+      await tester.pump();
+      expect(find.text('Hearts Duck sticker earned'), findsOneWidget);
+      expect(find.text('Next question'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      session.dispose();
+      catalog.dispose();
+    },
+  );
   testWidgets(
     'swipe football into an answer and receive server damage and advance immediately',
     (tester) async {

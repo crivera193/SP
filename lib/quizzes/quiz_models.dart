@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import '../games/game_spot.dart';
 import '../map/campus_geography.dart';
 import '../teams/game_team.dart';
+import '../trainer/stop_badges.dart';
 
 /// Adapted from GOTest's live point catalog; SP owns the schema and team data.
 @immutable
@@ -119,6 +120,11 @@ class QuizAttempt {
       deadline = DateTime.tryParse(j['deadline'] as String? ?? ''),
       timedOut = j['timed_out'] == true,
       badgeEarned = j['badge_earned'] == true,
+      duckSticker = j['duck_sticker'] == null
+          ? null
+          : StopBadge.fromJson(
+              Map<String, dynamic>.from(j['duck_sticker'] as Map),
+            ),
       captured = j['captured'] == true,
       prompt = j['prompt'] as String? ?? '',
       status = j['status'] as String,
@@ -169,6 +175,7 @@ class QuizAttempt {
   bool get lastQuestion => hasRound && questionNumber == roundSize;
   bool get finished => lastQuestion || captured;
   final bool football, captured, timedOut, badgeEarned;
+  final StopBadge? duckSticker;
   final double? damage;
   final DateTime? deadline;
   final List<String> choices;

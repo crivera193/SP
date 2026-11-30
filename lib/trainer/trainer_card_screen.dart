@@ -89,6 +89,11 @@ class _TrainerCardScreenState extends State<TrainerCardScreen> {
                 ),
               ),
               const SizedBox(height: 20),
+              StopBadgeCollection(
+                StopBadge.list(data['duck_stickers']),
+                stickers: true,
+              ),
+              const SizedBox(height: 16),
               StopBadgeCollection(StopBadge.list(data['badges'])),
             ],
           );

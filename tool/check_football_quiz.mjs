@@ -114,6 +114,9 @@ try {
  await db.exec(await readFile(new URL('../supabase/migrations/20261129030000_sp_territory_health.sql',import.meta.url),'utf8'));
  await db.exec("update sp_quiz.progression_settings set questions_per_round=4");
  await db.exec(await readFile(new URL('../supabase/migrations/20261130010000_sp_stop_badges.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../supabase/migrations/20261130020000_sp_duck_stickers.sql',import.meta.url),'utf8'));
+ const history=(await sql("select count(*)::int n from sp_quiz.attempts where captured and status='answered'"))[0].n;
+ assert.ok(history>0);assert.equal((await sql('select count(*)::int n from sp_quiz.capture_stickers'))[0].n,history);
  const oldBadges=await sql('select count(*)::int n from sp_quiz.stop_badges');
  assert.ok(oldBadges[0].n>0,'recorded historical captures earned badges');
  const site='kitty-island';
@@ -140,10 +143,9 @@ try {
    await db.exec('reset role');
    return q;
  };
- const prime=async(q)=>{
+ const prime=async(q,val=20+q.question_number)=>{
    await db.exec('set role service_role');
    const job=await rpc('sp_quiz_generation_claim'); assert.equal(job.id,q.id);
-   const val=20+q.question_number;
    assert.equal(await rpc('sp_quiz_generation_finish',[q.id,job.token,'The binary number '+val.toString(2)+' equals the decimal number '+val+'.',true]),true);
    await db.exec('reset role');
  };
@@ -164,7 +166,9 @@ try {
      const capture=playerIndex===3 && n===4;
      assert.equal(saved.captured,capture);
      assert.equal(saved.badge_earned,capture);
+     assert.equal(Boolean(saved.duck_sticker),capture);
      if(capture){
+       assert.deepEqual((await send()).duck_sticker,saved.duck_sticker);
        assert.equal((await send()).badge_earned,true);
        const self=await rpc('sp_trainer_read');
        assert.deepEqual(self.stop_badges.map(b=>b.id),[site]);
@@ -174,8 +178,11 @@ try {
        await assert.rejects(rpc('sp_trainer_save_major',['badge_winner','Trainer','','cowboy',self.profile.revision,'Math']));
        await actor(attackers[0]);
        const card=await rpc('sp_trainer_card',[self.profile.public_number]);
-       assert.deepEqual(Object.keys(card).sort(),['badges','level','major','team','username']);
+       assert.deepEqual(Object.keys(card).sort(),['badges','duck_stickers','level','major','team','username']);
        assert.equal(card.username,'badge_winner');assert.equal(card.major,'Reading');assert.equal(card.badges[0].animation,'cats');
+       assert.deepEqual(card.duck_stickers,self.duck_stickers);
+       assert.deepEqual(self.duck_stickers,[{...saved.duck_sticker,quantity:1}]);
+       await assert.rejects(sql('select * from sp_quiz.capture_stickers'));
        assert.equal(card.team.id,'health_science');
        assert.equal((await rpc('sp_quiz_catalog')).find(s=>s.id===site).capturer_handle,'badge_winner');
        await assert.rejects(sql('select * from sp_quiz.stop_badges'));
@@ -236,9 +243,27 @@ try {
  const receiptAgain=await rpc('sp_quiz_kick',[second.id,randomUUID(),[-120,-40,40,120][liveAgain.choices.indexOf('25')],-240,...fix()]);
  assert.equal(receiptAgain.captured,true);
  assert.equal(receiptAgain.badge_earned,false);
+ const collection=(await rpc('sp_trainer_read')).duck_stickers;
+ assert.equal(collection.length,2);
+ assert.ok(collection.every(s=>s.quantity===1));
+ assert.ok(collection.some(s=>s.id===receiptAgain.duck_sticker.id));
+ assert.deepEqual((await rpc('sp_quiz_read',[second.id])).duck_sticker,receiptAgain.duck_sticker);
  assert.equal(receiptAgain.location.capturer_handle,'badge_winner');
  await db.exec('reset role');
  assert.equal((await sql('select first_capture from sp_quiz.stop_badges where player=$1 and stop=$2',[winner,site]))[0].first_capture,original);
+ for(let n=3;n<=6;n++){
+   await sql("update sp_quiz.attempts set locked_until=null where user_id=$1 and location_id=$2",[winner,site]);
+   await sql("update sp_quiz.locations set hp=1,owner_team_id=null where id=$1",[site]);
+   const next=await attack(winner);await prime(next,30+n);await actor(winner);
+   const question=await rpc('sp_quiz_read',[next.id]);
+   const dx=[-120,-40,40,120][question.choices.indexOf(String(30+n))];
+   const win=await rpc('sp_quiz_kick',[next.id,randomUUID(),dx,-240,...fix()]);
+   assert.ok(win.captured && win.duck_sticker);
+   const shelf=(await rpc('sp_trainer_read')).duck_stickers;
+   assert.equal(shelf.length,Math.min(n,5));
+   assert.equal(shelf.reduce((sum,b)=>sum+b.quantity,0),n);
+   await db.exec('reset role');
+ }
  await db.exec('set role anon');
  await assert.rejects(rpc('sp_trainer_card',[receiptAgain.location.capturer_number]));
  console.log('Badge backfill, first and repeat captures, duplicate receipts, rename, major, cross-player reading and anonymous denial passed.');
