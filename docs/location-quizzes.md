@@ -7,6 +7,10 @@ GOTest's existing files and unfinished Bluetooth work were preserved.
 The owner authorized committing and pushing this checked work to SP main using
 crivera193 on November 17.
 
+## Capture badges and trainer cards
+
+The winning player earns a permanent animated landmark badge the first time they take a stop. Recapturing updates the stop’s player credit. Earlier recorded captures qualify, including when another team now owns the stop. Each stop card links the credited trainer’s current handle to a read-only profile showing their team-colored hat, editable academic major, trainer level and collected location badges. A player who has yet to choose a username appears under a generated handle. Public trainer cards are available to signed-in players and omit account email, private stats and edit controls.
+
 ## Football quizzes and trainer profiles · November 29, 2026
 
 All enabled stops use shared Supabase health. With the standard configuration, each starts at 100 HP. Each of four correct kicks removes 6.25 HP. Wrong answers, misses and 15-second timeouts deal zero damage. Partial damage carries across attackers. The final damaging kick captures the stop for the attacker’s permanent team, restores full health and ends that attack. Players cannot attack their own stop. Supabase snapshots the rules when the attack starts and enforces a ten-minute cooldown per player and stop from the final question or an earlier capture. Closing the app retains both the result and the cooldown. The result card shows the goal letter and selected answer on separate lines.

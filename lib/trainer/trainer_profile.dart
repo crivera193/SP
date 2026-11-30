@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'stop_badges.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class TrainerSnapshot {
@@ -9,8 +10,9 @@ class TrainerSnapshot {
     this.ranks,
     this.achievements,
     this.settings,
-    this.avatars,
-  ) {
+    this.avatars, [
+    this.badges = const [],
+  ]) {
     if (levels.isEmpty || levels.first['min_xp'] != 0 || ranks.isEmpty) {
       throw const FormatException('Progression catalog unavailable.');
     }
@@ -36,7 +38,9 @@ class TrainerSnapshot {
         .toList(),
     Map<String, dynamic>.from(j['settings']),
     (j['avatars'] as List).map((v) => Map<String, dynamic>.from(v)).toList(),
+    StopBadge.list(j['stop_badges']),
   );
+  final List<StopBadge> badges;
   final Map<String, dynamic> profile, progress, settings;
   final List<Map<String, dynamic>> levels, ranks, achievements;
   final List<Map<String, dynamic>> avatars;
@@ -71,6 +75,7 @@ abstract interface class TrainerRepository {
     required String username,
     required String name,
     required String bio,
+    required String major,
     required String? avatar,
     required int revision,
   });
@@ -103,17 +108,19 @@ class SupabaseTrainerRepository implements TrainerRepository {
     required String username,
     required String name,
     required String bio,
+    required String major,
     required String? avatar,
     required int revision,
   }) async {
     _check();
     await client
         .rpc(
-          'sp_trainer_save',
+          'sp_trainer_save_major',
           params: {
             'trainer_username': username,
             'trainer_name': name,
             'trainer_bio': bio,
+            'trainer_major': major,
             'trainer_avatar': avatar,
             'expected_revision': revision,
           },

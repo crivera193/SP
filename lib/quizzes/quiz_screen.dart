@@ -1,4 +1,6 @@
 import 'football_field.dart';
+import '../trainer/stop_badges.dart';
+import '../trainer/trainer_card_screen.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'quiz_models.dart';
@@ -288,6 +290,21 @@ class _KickReceipt extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              if (a.badgeEarned)
+                Row(
+                  children: [
+                    BadgeMedal(
+                      StopBadge(
+                        a.location.id,
+                        a.location.name,
+                        a.location.animation,
+                      ),
+                      celebrate: true,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('${a.location.name} badge earned')),
+                  ],
+                ),
               if (a.captured)
                 Text(
                   'Stop captured by ${a.location.owner?.displayName ?? 'your team'}',
@@ -325,6 +342,19 @@ class QuizScoreboard extends StatelessWidget {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 12),
+            if (location.capturerNumber case final number?)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.account_circle_outlined),
+                  label: Text('Captured by @${location.capturerHandle}'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TrainerCardScreen(profileNumber: number),
+                    ),
+                  ),
+                ),
+              ),
             for (final score in location.scores)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),

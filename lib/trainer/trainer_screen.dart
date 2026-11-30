@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../teams/team_membership.dart';
 import 'trainer_profile.dart';
 import 'trainer_avatar.dart';
+import 'stop_badges.dart';
 
 class TrainerScreen extends StatefulWidget {
   const TrainerScreen({super.key, this.repository});
@@ -21,6 +22,7 @@ class _TrainerScreenState extends State<TrainerScreen>
   final scroll = ScrollController();
   final username = TextEditingController(),
       name = TextEditingController(),
+      major = TextEditingController(),
       bio = TextEditingController();
   bool editing = false, busy = false, loading = false, again = false;
   String? error, notice, avatar;
@@ -94,6 +96,7 @@ class _TrainerScreenState extends State<TrainerScreen>
       username.text = p['username'] as String? ?? '';
       name.text = p['display_name'] as String;
       bio.text = p['bio'] as String;
+      major.text = p['major'] as String? ?? '';
       avatar = p['avatar_id'] as String?;
       notice = null;
     });
@@ -109,6 +112,7 @@ class _TrainerScreenState extends State<TrainerScreen>
         username: username.text.trim().toLowerCase(),
         name: name.text.trim(),
         bio: bio.text.trim(),
+        major: major.text.trim(),
         avatar: avatar,
         revision: revision,
       );
@@ -182,6 +186,7 @@ class _TrainerScreenState extends State<TrainerScreen>
     WidgetsBinding.instance.removeObserver(this);
     unawaited(subscription?.cancel());
     username.dispose();
+    major.dispose();
     name.dispose();
     bio.dispose();
     scroll.dispose();
@@ -339,6 +344,14 @@ class _TrainerScreenState extends State<TrainerScreen>
                               ),
                             ),
                             TextFormField(
+                              controller: major,
+                              maxLength: 64,
+                              decoration: const InputDecoration(
+                                labelText: 'Major',
+                                hintText: 'Math, Reading, …',
+                              ),
+                            ),
+                            TextFormField(
                               key: const ValueKey('trainer-bio'),
                               controller: bio,
                               maxLength: 200,
@@ -379,9 +392,10 @@ class _TrainerScreenState extends State<TrainerScreen>
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                      if (d.profile['username'] != null)
+                      if (d.profile['username'] != null ||
+                          d.profile['public_number'] != null)
                         Text(
-                          '@${d.profile['username']}',
+                          '@${d.profile['username'] ?? 'trainer-${d.profile['public_number']}'}',
                           textAlign: TextAlign.center,
                         ),
                       if ((d.profile['bio'] as String).isNotEmpty)
@@ -401,12 +415,17 @@ class _TrainerScreenState extends State<TrainerScreen>
                       ),
                     ],
                     if (busy) const LinearProgressIndicator(),
-                    Center(
-                      child: Chip(
-                        label: Text('${team.displayName} · Permanent team'),
-                        avatar: Icon(Icons.flag, color: team.color),
+                    Center(child: TeamHat(team)),
+                    if (!editing)
+                      Center(
+                        child: Text(
+                          (d.profile['major'] as String? ?? '').isEmpty
+                              ? 'Major undeclared'
+                              : 'Major: ${d.profile['major']}',
+                        ),
                       ),
-                    ),
+                    const SizedBox(height: 16),
+                    StopBadgeCollection(d.badges),
                     if (widget.repository == null)
                       ExpansionTile(
                         title: const Text('Account details'),

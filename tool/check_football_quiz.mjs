@@ -113,6 +113,9 @@ try {
  await db.exec('reset role');
  await db.exec(await readFile(new URL('../supabase/migrations/20261129030000_sp_territory_health.sql',import.meta.url),'utf8'));
  await db.exec("update sp_quiz.progression_settings set questions_per_round=4");
+ await db.exec(await readFile(new URL('../supabase/migrations/20261130010000_sp_stop_badges.sql',import.meta.url),'utf8'));
+ const oldBadges=await sql('select count(*)::int n from sp_quiz.stop_badges');
+ assert.ok(oldBadges[0].n>0,'recorded historical captures earned badges');
  const site='kitty-island';
  const hp=async()=> (await sql("select hp::float8 hp,owner_team_id owner from sp_quiz.locations where id=$1",[site]))[0];
  const actor=async(id)=>{await sql("select set_config('request.jwt.claim.sub',$1,false)",[id]);await auth();};
@@ -160,6 +163,24 @@ try {
      assert.equal((await send()).damage,saved.damage);
      const capture=playerIndex===3 && n===4;
      assert.equal(saved.captured,capture);
+     assert.equal(saved.badge_earned,capture);
+     if(capture){
+       assert.equal((await send()).badge_earned,true);
+       const self=await rpc('sp_trainer_read');
+       assert.deepEqual(self.stop_badges.map(b=>b.id),[site]);
+       assert.equal(saved.location.capturer_number,self.profile.public_number);
+       assert.equal(saved.location.capturer_handle,'trainer-'+self.profile.public_number);
+       await rpc('sp_trainer_save_major',['badge_winner','Trainer','private bio','cowboy',self.profile.revision,'Reading']);
+       await assert.rejects(rpc('sp_trainer_save_major',['badge_winner','Trainer','','cowboy',self.profile.revision,'Math']));
+       await actor(attackers[0]);
+       const card=await rpc('sp_trainer_card',[self.profile.public_number]);
+       assert.deepEqual(Object.keys(card).sort(),['badges','level','major','team','username']);
+       assert.equal(card.username,'badge_winner');assert.equal(card.major,'Reading');assert.equal(card.badges[0].animation,'cats');
+       assert.equal(card.team.id,'health_science');
+       assert.equal((await rpc('sp_quiz_catalog')).find(s=>s.id===site).capturer_handle,'badge_winner');
+       await assert.rejects(sql('select * from sp_quiz.stop_badges'));
+       await actor(id);
+     }
      assert.equal(saved.location.hp,capture?100:100-6.25*(4*playerIndex+n));
      assert.equal(saved.location.owner.id,capture?'health_science':'math_engineering');
      if(n<4){
@@ -198,5 +219,28 @@ try {
  assert.equal(newRound.question_number,1);assert.notEqual(newRound.id,q.id);
  assert.equal((await round(request)).id,newRound.id);
  const other=await rpc('sp_quiz_round',['monstera',randomUUID(),null,...fix()]);assert.equal(other.question_number,1);
+ // Recover the stop on a later turn. A repeated real capture keeps the original award.
+ await db.exec('reset role');
+ const winner=attackers[3];
+ const original=(await sql('select first_capture from sp_quiz.stop_badges where player=$1 and stop=$2',[winner,site]))[0].first_capture;
+ await sql("update sp_quiz.attempts set locked_until=clock_timestamp()-interval '1 second' where user_id=$1 and location_id=$2 and locked_until is not null",[winner,site]);
+ await db.exec("update sp_quiz.attempts set status='retired' where status='generating'");
+ await sql('update sp_quiz.locations set hp=3 where id=$1',[site]);
+ const second=await attack(winner);
+ await db.exec('set role service_role');
+ const work=await rpc('sp_quiz_generation_claim');
+ assert.equal(work.id,second.id);
+ assert.equal(await rpc('sp_quiz_generation_finish',[second.id,work.token,'The binary number 11001 equals the decimal number 25.',true]),true);
+ await actor(winner);
+ const liveAgain=await rpc('sp_quiz_read',[second.id]);
+ const receiptAgain=await rpc('sp_quiz_kick',[second.id,randomUUID(),[-120,-40,40,120][liveAgain.choices.indexOf('25')],-240,...fix()]);
+ assert.equal(receiptAgain.captured,true);
+ assert.equal(receiptAgain.badge_earned,false);
+ assert.equal(receiptAgain.location.capturer_handle,'badge_winner');
+ await db.exec('reset role');
+ assert.equal((await sql('select first_capture from sp_quiz.stop_badges where player=$1 and stop=$2',[winner,site]))[0].first_capture,original);
+ await db.exec('set role anon');
+ await assert.rejects(rpc('sp_trainer_card',[receiptAgain.location.capturer_number]));
+ console.log('Badge backfill, first and repeat captures, duplicate receipts, rename, major, cross-player reading and anonymous denial passed.');
  console.log('Territory verified: 16 damaging kicks, one capture and refill, duplicate receipts, correct/miss/wrong/timeout, cooldown persistence and expiry, friendly protection and separate stops.');
 } finally {await db.close();}

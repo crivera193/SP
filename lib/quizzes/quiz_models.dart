@@ -28,6 +28,8 @@ class QuizLocation extends GameSpot {
       owner = j['owner'] == null
           ? null
           : GameTeam.fromJson(Map<String, dynamic>.from(j['owner'] as Map)),
+      capturerNumber = j['capturer_number'] as int?,
+      capturerHandle = j['capturer_handle'] as String?,
       hp = (j['hp'] as num?)?.toDouble(),
       maxHp = (j['max_hp'] as num?)?.toDouble(),
       friendly = j['friendly'] == true,
@@ -73,6 +75,8 @@ class QuizLocation extends GameSpot {
       throw const FormatException('Invalid quiz location.');
     }
   }
+  final int? capturerNumber;
+  final String? capturerHandle;
   final double? hp, maxHp;
   final bool friendly;
   final String description, animation;
@@ -114,6 +118,7 @@ class QuizAttempt {
       damage = (j['damage'] as num?)?.toDouble(),
       deadline = DateTime.tryParse(j['deadline'] as String? ?? ''),
       timedOut = j['timed_out'] == true,
+      badgeEarned = j['badge_earned'] == true,
       captured = j['captured'] == true,
       prompt = j['prompt'] as String? ?? '',
       status = j['status'] as String,
@@ -163,7 +168,7 @@ class QuizAttempt {
   bool get hasRound => questionNumber != null && roundSize != null;
   bool get lastQuestion => hasRound && questionNumber == roundSize;
   bool get finished => lastQuestion || captured;
-  final bool football, captured, timedOut;
+  final bool football, captured, timedOut, badgeEarned;
   final double? damage;
   final DateTime? deadline;
   final List<String> choices;
