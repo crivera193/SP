@@ -1,0 +1,101 @@
+-- Source-backed classroom questions for the existing on-demand topic picker.
+begin;
+set local lock_timeout = '4s';
+
+with topics(id, team_id, source_url, wording, correct, decoy, extra_one, extra_two) as (
+  values
+    ('math-cs-condition', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/1/',
+     'To display a hint only when a guess is wrong, a program can test the guess with {value}.',
+     'an if statement', 'a return type', 'a comment', 'a variable name'),
+    ('math-cs-loop', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/1/',
+     'A program must keep asking for a password while the entry is blank. The control structure that repeats this check is a {value}.',
+     'loop', 'constant', 'parameter', 'comment'),
+    ('math-cs-return', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/1/',
+     'A function calculates a total. To pass that total back to its caller as the result, it uses a {value} statement.',
+     'return', 'break', 'continue', 'print'),
+    ('math-cs-queue', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/5/',
+     'A printer handles jobs in the order they arrive. The data structure that follows this rule is a {value}.',
+     'queue', 'stack', 'binary search tree', 'hash table'),
+    ('math-cs-stack', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/5/',
+     'An undo button removes the most recent edit first. This ordering is characteristic of a {value}.',
+     'stack', 'queue', 'sorted array', 'hash table'),
+    ('math-cs-linked', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/5/',
+     'In a singly linked list, each node leads to its successor through a {value}.',
+     'link to the next node', 'count of all nodes', 'copy of the entire list', 'table of sorted keys'),
+    ('math-cs-search', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/3/',
+     'To find a name in a sorted list, a program checks the middle and discards half the remaining names each time. This is {value}.',
+     'binary search', 'linear search', 'merge sort', 'selection sort'),
+    ('math-cs-recursion', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/3/',
+     'A recursive function reaches an input it can solve without calling itself again. This stopping point is the {value}.',
+     'base case', 'loop counter', 'return address', 'recursive call'),
+    ('math-cs-merge', 'math_engineering', 'https://cs50.harvard.edu/x/2025/notes/3/',
+     'A sorting algorithm splits a list into halves, sorts each half, then combines the ordered halves. This describes {value}.',
+     'merge sort', 'bubble sort', 'selection sort', 'insertion sort'),
+    ('science-bio-chloroplast', 'health_science', 'https://openstax.org/books/biology-2e/pages/4-key-terms',
+     'In a leaf cell, the organelle that captures sunlight for photosynthesis is the {value}.',
+     'chloroplast', 'nucleus', 'mitochondrion', 'central vacuole'),
+    ('science-bio-ribosome', 'health_science', 'https://openstax.org/books/biology-2e/pages/4-key-terms',
+     'A cell joins amino acids into a protein at a structure called a {value}.',
+     'ribosome', 'lysosome', 'vacuole', 'centriole'),
+    ('science-bio-wall', 'health_science', 'https://openstax.org/books/biology-2e/pages/4-key-terms',
+     'A plant cell has a rigid outer layer beyond its plasma membrane. That layer is the {value}.',
+     'cell wall', 'nuclear envelope', 'central vacuole', 'cytoplasm'),
+    ('science-bio-alleles', 'health_science', 'https://openstax.org/books/biology-2e/pages/12-key-terms',
+     'A pea plant inherits two different versions of the same gene. Biologists call these versions {value}.',
+     'alleles', 'organelles', 'gametes', 'tissues'),
+    ('science-bio-phenotype', 'health_science', 'https://openstax.org/books/biology-2e/pages/12-key-terms',
+     'A student records the visible flower colors in a garden. The observable traits are the plants'' {value}.',
+     'phenotypes', 'genotypes', 'chromosomes', 'gametes'),
+    ('science-bio-consumer', 'health_science', 'https://openstax.org/books/biology-2e/pages/46-key-terms',
+     'Grass captures sunlight and a rabbit eats the grass. In this food chain the rabbit is the {value}.',
+     'primary consumer', 'primary producer', 'secondary consumer', 'decomposer'),
+    ('science-bio-foodweb', 'health_science', 'https://openstax.org/books/biology-2e/pages/46-key-terms',
+     'To show that an owl eats several prey species, a class draws a network of connected food chains called a {value}.',
+     'food web', 'water cycle', 'population curve', 'climate graph'),
+    ('science-bio-convergence', 'health_science', 'https://openstax.org/books/biology-2e/pages/18-key-terms',
+     'Sharks and dolphins are an example of convergent evolution because both independently evolved {value}.',
+     'streamlined bodies', 'gills for breathing', 'lungs for breathing', 'skeletons made of cartilage'),
+    ('science-bio-selection', 'health_science', 'https://openstax.org/books/biology-2e/pages/18-key-terms',
+     'Better-camouflaged moths leave more offspring, and their inherited coloring becomes more common. This is {value}.',
+     'natural selection', 'genetic drift', 'gene flow', 'selective breeding'),
+    ('art-history-vermeer', 'art_stuff', 'https://www.mauritshuis.nl/en/our-collection/artworks/670-girl-with-a-pearl-earring',
+     'The Dutch painter behind Girl with a Pearl Earring was {value}.',
+     'Johannes Vermeer', 'Rembrandt van Rijn', 'Frans Hals', 'Jan Steen'),
+    ('art-history-van-gogh', 'art_stuff', 'https://www.moma.org/collection/works/79802',
+     'The artist who painted the swirling sky in The Starry Night was {value}.',
+     'Vincent van Gogh', 'Paul Cézanne', 'Claude Monet', 'Georges Seurat'),
+    ('art-history-botticelli', 'art_stuff', 'https://www.uffizi.it/en/artworks/birth-of-venus',
+     'In Botticelli''s Birth of Venus, the goddess arrives at the shore standing on a {value}.',
+     'seashell', 'chariot', 'crescent moon', 'lotus flower'),
+    ('art-history-hokusai', 'art_stuff', 'https://www.metmuseum.org/art/collection/search/56353',
+     'Hokusai''s The Great Wave reached many viewers because it could be reproduced as a {value}.',
+     'woodblock print', 'marble relief', 'bronze casting', 'fresco'),
+    ('art-history-monet', 'art_stuff', 'https://www.metmuseum.org/art/collection/search/437127',
+     'Claude Monet created a garden at Giverny and repeatedly painted its pond of {value}.',
+     'water lilies', 'sunflowers', 'poppies', 'irises'),
+    ('art-history-seurat', 'art_stuff', 'https://archive.artic.edu/irvingpennarchives/pointillism/',
+     'Georges Seurat built up color with tiny painted dots on La Grande Jatte. This technique is called {value}.',
+     'pointillism', 'impasto', 'fresco', 'collage'),
+    ('art-history-rivera', 'art_stuff', 'https://dia.org/collection/detroit-industry-murals/58537',
+     'The Mexican artist who painted the Detroit Industry murals was {value}.',
+     'Diego Rivera', 'José Clemente Orozco', 'David Alfaro Siqueiros', 'Rufino Tamayo'),
+    ('art-history-lawrence', 'art_stuff', 'https://lawrencemigration.phillipscollection.org/',
+     'Jacob Lawrence used sixty painted panels to tell the story of {value}.',
+     'the Great Migration', 'the California Gold Rush', 'the Harlem Hellfighters', 'the Montgomery bus boycott'),
+    ('art-history-gentileschi', 'art_stuff', 'https://www.uffizi.it/en/artworks/judith-beheading-holofernes',
+     'The Uffizi''s painting of Judith Beheading Holofernes from around 1620 is by {value}.',
+     'Artemisia Gentileschi', 'Sofonisba Anguissola', 'Lavinia Fontana', 'Rosalba Carriera')
+), added as (
+  insert into sp_quiz.generation_topics (id, team_id, kind, source_url, evidence, rules)
+  select id, team_id, 'classroom', source_url, replace(wording, '{value}', correct),
+    jsonb_build_object('form', 'fact', 'wording', wording, 'correct', correct, 'decoy', decoy,
+      'pattern', replace(wording, '.', '[.]'))
+  from topics
+  on conflict (id) do nothing
+  returning id
+)
+insert into sp_quiz.choice_distractors (topic_id, extra)
+select t.id, array[t.extra_one, t.extra_two]
+from topics t join added on added.id = t.id;
+
+commit;
