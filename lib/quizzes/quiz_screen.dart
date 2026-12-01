@@ -124,10 +124,18 @@ class _QuizScreenState extends State<QuizScreen> {
                       key: const ValueKey('quiz-result'),
                     ),
                   const SizedBox(height: 12),
-                  if (a.hasRound && a.finished && s.cooldownSeconds > 0)
-                    Text(
-                      'Attack complete. You can play this stop again in ${s.cooldownSeconds ~/ 60}:${(s.cooldownSeconds % 60).toString().padLeft(2, '0')}.',
-                      key: const ValueKey('attack-cooldown'),
+                  if ((!a.hasRound || a.finished) && s.cooldownSeconds > 0)
+                    Row(
+                      children: [
+                        const Icon(Icons.timer_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Next quiz in ${s.cooldownSeconds ~/ 60}:${(s.cooldownSeconds % 60).toString().padLeft(2, '0')}',
+                            key: const ValueKey('attack-cooldown'),
+                          ),
+                        ),
+                      ],
                     )
                   else if (a.hasRound && point?.friendly != true)
                     FilledButton.icon(
@@ -140,10 +148,8 @@ class _QuizScreenState extends State<QuizScreen> {
                       ),
                     )
                   else if (!a.hasRound)
-                    Text(
-                      s.cooldownSeconds > 0
-                          ? 'Next quiz in ${s.cooldownSeconds ~/ 60}:${(s.cooldownSeconds % 60).toString().padLeft(2, '0')}'
-                          : 'You can open this location again for another quiz.',
+                    const Text(
+                      'You can open this location again for another quiz.',
                     ),
                 ] else if (a.active) ...[
                   if (a.football)

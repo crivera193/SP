@@ -3,20 +3,18 @@ import 'package:lottie/lottie.dart';
 
 import 'quiz_models.dart';
 
-/// Displays the animation for each quiz location and enables taps in range.
+/// Displays the animation for each quiz location and enables taps for eligible players.
 class QuizMarkers extends StatelessWidget {
   const QuizMarkers({
     super.key,
     required this.locations,
     required this.positions,
-    required this.revealed,
     required this.canOpen,
     required this.onOpen,
   });
 
   final List<QuizLocation> locations;
   final Map<String, Offset> positions;
-  final Set<String> revealed;
   final bool Function(QuizLocation) canOpen;
   final void Function(QuizLocation) onOpen;
 
@@ -39,10 +37,11 @@ class QuizMarkers extends StatelessWidget {
     int index,
     BoxConstraints bounds,
   ) {
-    final enabled = revealed.contains(location.id) && canOpen(location);
+    final enabled = canOpen(location);
     final (width, height, anchorY) = switch (location.animation) {
       'horse' => (120.0, 120.0, 75.0),
       'plant' || 'butterfly' => (90.0, 110.0, 110.0),
+      'stained-glass' => (96.0, 96.0, 48.0),
       'duck' => (210.0, 140.0, 116.2),
       _ => (90.0, 65.0, 59.0),
     };
@@ -57,6 +56,7 @@ class QuizMarkers extends StatelessWidget {
     final asset = switch (location.animation) {
       'horse' => 'assets/animations/animals/stallion.json',
       'plant' => 'assets/animations/plants/Monstera_leaf.json',
+      'stained-glass' => 'assets/animations/markers/shattering-stained-glax.json',
       'duck' => 'assets/animations/animals/walking-duck.json',
       'butterfly' => 'assets/animations/plants/floral-butterfly.json',
       _ =>
@@ -72,7 +72,7 @@ class QuizMarkers extends StatelessWidget {
       child: Semantics(
         label:
             '${location.name}, ${location.owner?.displayName ?? 'unclaimed'}, '
-            '${enabled ? 'nearby. Open quiz' : 'quiz unavailable'}',
+            '${enabled ? 'Open quiz' : 'quiz unavailable'}',
         button: true,
         enabled: enabled,
         child: GestureDetector(

@@ -16,7 +16,6 @@ dependencies:
   shared_preferences: 2.5.6
   flame: 1.38.2
   lottie: 3.6.1
-  audioplayers: ^6.8.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -25,7 +24,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/audio/goldenrod_lower.mp3
     - assets/games/stadium.webp
     - assets/auth/field-notes-map.png
     - assets/campus/

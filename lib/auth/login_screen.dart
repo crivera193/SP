@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'login_style.dart';
 
+
 /// Validates UTRGV email addresses.
 ///
 /// This validates the email format only.
@@ -68,10 +69,10 @@ class _LoginScreenState extends State<LoginScreen> {
       final email = _email.text.trim().toLowerCase();
 
       if (_signUp) {
-        // Create a new UTRGV student account.
         final response = await client.auth.signUp(
           email: email,
           password: _password.text,
+          data: {'team_first_registration': true},
         );
 
         if (mounted && response.session == null) {
@@ -89,7 +90,7 @@ class _LoginScreenState extends State<LoginScreen> {
         );
       }
 
-      _password.clear();
+      if (mounted) _password.clear();
     } on AuthException catch (error) {
       if (mounted) {
         setState(() {
@@ -455,7 +456,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                                 _busy
                                                     ? 'Please wait...'
                                                     : _signUp
-                                                        ? 'Create account'
+                                                        ? 'Continue'
                                                         : 'Sign in',
 
                                                 textAlign:

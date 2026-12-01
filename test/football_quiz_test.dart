@@ -26,7 +26,7 @@ class FootballTransport extends fixtures.QuizTransport
     String previous,
     CampusFix fix,
   ) async {
-    question++;
+    question = question == 4 ? 1 : question + 1;
     return state(false);
   }
 
@@ -54,7 +54,7 @@ class FootballTransport extends fixtures.QuizTransport
         'name': 'Hearts Duck',
         'animation': 'duck-hearts',
       },
-    'damage': answered ? (correct ? 6.25 : 0) : null,
+    'damage': answered ? (correct ? 50.0 : 0) : null,
     'xp_gain': answered
         ? (winningKick
               ? 125
@@ -72,7 +72,7 @@ class FootballTransport extends fixtures.QuizTransport
         revision: answered ? 1 : 0,
         points: answered ? 1 : 0,
       ),
-      'hp': answered && !winningKick ? 93.75 : 100,
+      'hp': answered && !winningKick ? 50.0 : 100,
       'max_hp': 100,
     },
   });
@@ -155,6 +155,33 @@ void main() {
       final half = s.crossingTime / 2;
       expect(s.x(half), lessThan(graded.x(half)));
     }
+  });
+  testWidgets('a finished round offers immediate replay at an eligible stop', (
+    tester,
+  ) async {
+    final repo = FootballTransport()..question = 4;
+    final catalog = QuizCatalog(repo);
+    await catalog.load();
+    final session = QuizSession(
+      catalog,
+      'horse',
+      () => fixtures.fix,
+      () => null,
+    );
+    await tester.pumpWidget(MaterialApp(home: QuizScreen(session: session)));
+    await tester.pump();
+    await session.kick(-106, -240);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('attack-cooldown')), findsNothing);
+    final replay = find.widgetWithText(FilledButton, 'Start next round');
+    await tester.ensureVisible(replay);
+    await tester.tap(replay);
+    await tester.pump();
+    expect(session.attempt!.questionNumber, 1);
+    expect(session.attempt!.active, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    session.dispose();
+    catalog.dispose();
   });
   testWidgets(
     'a winning kick shows its saved duck sticker on the capture receipt',
@@ -250,7 +277,7 @@ void main() {
       expect(find.text('Correct'), findsOneWidget);
       expect(find.text('Your target: A'), findsOneWidget);
       expect(find.text('Your answer: Spacecraft'), findsOneWidget);
-      expect(find.text('Damage: 6.25 HP'), findsOneWidget);
+      expect(find.text('Damage: 50 HP'), findsOneWidget);
       await fixtures.capture(tester, key, 'football-receipt-390x844');
       expect(find.text('Question 1 of 4'), findsOneWidget);
       await tester.ensureVisible(find.text('Next question'));

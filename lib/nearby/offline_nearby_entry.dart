@@ -6,6 +6,7 @@ import 'nearby_widgets.dart';
 import 'offline_nearby_repository.dart';
 import 'verified_friend_book.dart';
 import 'contact_log.dart';
+import 'nearby_profile.dart';
 import 'hat_tip.dart';
 
 /// Opens only Bluetooth from an account's saved credentials. It has no online
@@ -31,6 +32,7 @@ class _OfflineNearbyEntryState extends State<OfflineNearbyEntry> {
     _teams = HatTipTeams(widget.account);
     final local = OfflineNearbyRepository(_book);
     final radio = BleNearbyRadio(
+      profile: NearbyProfile(widget.account),
       identity: () => _book.selfCode,
       onIdentity: local.identify,
       teams: _teams,

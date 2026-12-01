@@ -15,7 +15,7 @@ try {
  create table realtime.messages(extension text);
  create function realtime.topic() returns text language sql as $$select ''::text$$;
  create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$select $$;`);
- const files=['20261108010000_sp_permanent_teams','20261105010000_sp_bluetooth_nearby','20261115010000_sp_friend_communication','20261116010000_sp_offline_friend_directory','20261116020000_sp_durable_offline_friends','20261116030000_sp_short_friend_codes','20261117010000_sp_location_quizzes','20261118010000_sp_bluetooth_contacts','20261118011000_sp_level_quiz_points','20261123010000_sp_generated_location_quizzes','20261123011000_sp_quiz_generation_topics','20261123231500_sp_quiz_rotate_exhausted_topics','20261124160000_sp_quiz_team_topic_mix','20261129010000_sp_football_quiz','20261129020000_sp_football_rounds'];
+ const files=['20261108010000_sp_permanent_teams','20261105010000_sp_bluetooth_nearby','20261115010000_sp_friend_communication','20261116010000_sp_offline_friend_directory','20261116020000_sp_durable_offline_friends','20261116030000_sp_short_friend_codes','20261117010000_sp_location_quizzes','20261118010000_sp_bluetooth_contacts','20261118011000_sp_level_quiz_points','20261122010000_sp_eieab_duck_quiz','20261123010000_sp_generated_location_quizzes','20261123011000_sp_quiz_generation_topics','20261123231500_sp_quiz_rotate_exhausted_topics','20261124160000_sp_quiz_team_topic_mix','20261129010000_sp_football_quiz','20261129020000_sp_football_rounds'];
  for(const file of files) await db.exec(await readFile(new URL('../supabase/migrations/'+file+'.sql',import.meta.url),'utf8'));
  await sql('insert into auth.users values($1,$2)',[player,'football@utrgv.edu']);
  await db.exec("update sp_quiz.locations set latitude=0,longitude=0;update sp_quiz.generation_settings set enabled=true;update sp_quiz.generation_topics set enabled=(id='math-stargate')");
@@ -421,4 +421,59 @@ try {
  await assert.rejects(rpc('sp_trainer_card',[receiptAgain.location.capturer_number]));
  console.log('Badge backfill, first and repeat captures, duplicate receipts, rename, major, cross-player reading and anonymous denial passed.');
  console.log('Territory verified: 16 damaging kicks, one capture and refill, duplicate receipts, correct/miss/wrong/timeout, cooldown persistence and expiry, friendly protection and separate stops.');
+ await db.exec('reset role');
+ await db.exec(await readFile(new URL('../supabase/migrations/20261201110000_sp_two_answer_capture.sql',import.meta.url),'utf8'));
+ await db.exec("update sp_quiz.attempts set status='retired' where status='generating'");
+ await sql("update sp_quiz.locations set owner_team_id=null,hp=max_hp where id=$1",[site]);
+ for (const migration of [
+   '20261201010100_sp_stained_glass_stop',
+   '20261201020100_sp_move_eieab_duck',
+   '20261201030100_sp_dragon_stickers',
+   '20261201120000_sp_landmark_badge_sets',
+ ]) {
+   await db.exec(await readFile(new URL('../supabase/migrations/'+migration+'.sql',import.meta.url),'utf8'));
+ }
+ const challenger=randomUUID();
+ await sql('insert into auth.users values($1,$2)',[challenger,'two-answers@utrgv.edu']);
+ await actor(challenger);await rpc('sp_teams_choose',['health_science']);
+ await db.exec('reset role');
+ let turn=await attack(challenger);
+ for (const n of [1,2]) {
+   const answer=60+n;
+   await prime(turn,answer);
+   await actor(challenger);
+   const live=await rpc('sp_quiz_read',[turn.id]);
+   const args=[turn.id,randomUUID(),[-120,-40,40,120][live.choices.indexOf(String(answer))],-240,...fix()];
+   const result=await rpc('sp_quiz_kick',args);
+   assert.equal(result.damage,50);
+   assert.equal(result.captured,n===2);
+   assert.equal(result.location.hp,n===1?50:100);
+   assert.equal((await rpc('sp_quiz_kick',args)).captured,result.captured);
+   if(n===1) turn=await round(randomUUID(),turn.id);
+   else assert.equal(result.location.owner.id,'health_science');
+   await db.exec('reset role');
+ }
+ const captureSticker = async id => (await sql(
+   'select sticker_id from sp_quiz.capture_stickers where attempt_id=$1',[id]
+ ))[0]?.sticker_id;
+ assert.match(await captureSticker(turn.id), /^cats-/);
+
+ // Use four previous draws to leave exactly one uncaptured cat variant.
+ // A gift of that fifth cat must not disqualify it from a capture reward.
+ const draws=await sql(`select c.attempt_id from sp_quiz.capture_stickers c
+   join sp_quiz.attempts a on a.id=c.attempt_id where a.user_id=$1 order by c.attempt_id limit 4`,[winner]);
+ assert.equal(draws.length,4);
+ for(const [i,style] of ['angry','christmas','happy','hearts'].entries()) {
+   await sql('update sp_quiz.capture_stickers set sticker_id=$1 where attempt_id=$2',['cats-'+style,draws[i].attempt_id]);
+ }
+ await sql("insert into sp_quiz.gifted_stickers values ($1,'cats-shiny')",[winner]);
+ const [target]=await sql(`select a.id from sp_quiz.attempts a where a.user_id=$1 and a.location_id=$2
+   and not exists(select 1 from sp_quiz.capture_stickers c where c.attempt_id=a.id) limit 1`,[winner,site]);
+ assert.ok(target);
+ for(let retry=0;retry<2;retry++) {
+   await sql('select sp_quiz.assign_duck_sticker($1,$2)',[target.id,winner]);
+   assert.equal(await captureSticker(target.id),'cats-shiny');
+ }
+ console.log('Landmark capture uses its own family and capture history, including when the missing variant was gifted.');
+ console.log('Two correct answers capture a full-health stop; repeats are idempotent.');
 } finally {await db.close();}

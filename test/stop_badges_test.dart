@@ -78,7 +78,15 @@ void main() {
       for (final id in [
         ...landmarks.keys,
         for (final s in ['christmas', 'hearts', 'angry', 'happy', 'shiny'])
-          'duck-$s',
+          for (final family in [
+            'duck',
+            'dragon',
+            'horse',
+            'plant',
+            'butterfly',
+            'cats',
+          ])
+            '$family-$s',
       ]) {
         await tester.runAsync(
           () => AssetLottie('assets/animations/badges/$id.json').load(),
@@ -95,7 +103,7 @@ void main() {
       expect(find.text('Major: Reading'), findsOneWidget);
       expect(find.text('Trainer level 4'), findsOneWidget);
       expect(find.byType(BadgeMedal), findsNWidgets(10));
-      expect(find.text('Duck stickers'), findsOneWidget);
+      expect(find.text('Capture stickers'), findsOneWidget);
       expect(find.text('happy duck ×2'), findsOneWidget);
       expect(find.text('Edit profile'), findsNothing);
       await fixture.capture(tester, key, 'location-badge-public-profile');

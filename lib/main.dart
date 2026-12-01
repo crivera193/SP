@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
-import 'widgets/background_music.dart';
 import 'widgets/mapbox_configuration_notice.dart';
 import 'auth/auth_gate.dart';
 import 'config/app_configuration.dart';
@@ -36,7 +35,7 @@ Future<void> main() async {
     }
   }
 
-  runApp(BackgroundMusic(child: CampusApp(startupError: startupError)));
+  runApp(CampusApp(startupError: startupError));
 }
 
 class CampusApp extends StatelessWidget {

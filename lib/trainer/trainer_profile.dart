@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'stop_badges.dart';
+import '../nearby/nearby_profile.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class TrainerSnapshot {
@@ -102,7 +103,11 @@ class SupabaseTrainerRepository implements TrainerRepository {
           as Map,
     );
     _check();
-    return TrainerSnapshot.fromJson(j);
+    final snapshot = TrainerSnapshot.fromJson(j);
+    await NearbyProfile(userId)
+        .remember(snapshot.profile, snapshot.stickers.map((s) => s.animation))
+        .catchError((Object _) {});
+    return snapshot;
   }
 
   @override

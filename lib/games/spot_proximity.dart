@@ -77,11 +77,17 @@ class SpotProximity {
 
   double? distanceTo(GameSpot spot) => _fix == null ? null : _distance(spot);
 
-  String? attackReason(GameSpot spot, DateTime now) {
+  String? campusFixReason(DateTime now) {
     if (!_usable(now)) {
-      return 'A fresh GPS fix with accuracy of 15 m or better is required.';
+      return gameLocationMessage;
     }
     if (!_onCampus) return 'A confirmed on-campus GPS fix is required.';
+    return null;
+  }
+
+  String? attackReason(GameSpot spot, DateTime now) {
+    final reason = campusFixReason(now);
+    if (reason != null) return reason;
     if (_distance(spot) + _fix!.accuracy >
         (spot.attackMeters ?? spot.entryMeters)) {
       return 'Move within ${spot.attackMeters ?? spot.entryMeters} m, including GPS uncertainty. Stay on a safe outdoor path.';

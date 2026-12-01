@@ -5,6 +5,14 @@ UTRGV-GOTest is outside scope. These Bluetooth changes are based on main
 `a8ea6e9252395244cede19626e7edafe5204a129`. On November 16, the owner authorized
 committing and pushing this checked work to SP main using crivera193.
 
+## December 1 player chat
+
+Open the updated app online once per signed-in account so it can save the trainer username, earned sticker IDs and Nearby settings on that phone. Then both players can turn off Wi-Fi and cellular data, keep SP in the foreground, and enable Nearby with Bluetooth permission.
+
+Select a nearby username. The other player sees "username wants to connect" and can accept or decline. Discovery and invitations use Bluetooth LE. After acceptance the app opens an encrypted L2CAP channel directly between the two phones. The operating system may ask the players to pair. Android requires version 10 or later for this socket.
+
+Either player can send text or share an earned sticker in the conversation. Sharing displays the sticker inline and preserves collection ownership. Disconnecting clears the conversation on each phone. A chat invitation is independent of the verified-friend location feature.
+
 ## November 22 Hat Tip test
 
 The local SP builds use `nearby` 0.2.0 for BLE discovery and direct payloads.

@@ -13,6 +13,7 @@ class QuizLocation extends GameSpot {
     'cats',
     'duck',
     'butterfly',
+    'stained-glass',
   };
 
   QuizLocation.fromJson(Map<String, dynamic> j)

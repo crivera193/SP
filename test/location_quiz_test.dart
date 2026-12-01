@@ -1,3 +1,4 @@
+import 'package:campus_app/quizzes/quiz_play_area.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -72,7 +73,7 @@ QuizAttempt attempt({
   'reward_level': answered ? level : null,
   'server_now': DateTime.utc(2026).toIso8601String(),
   'retry_at': answered
-      ? DateTime.utc(2026).add(const Duration(minutes: 10)).toIso8601String()
+      ? DateTime.utc(2026).add(const Duration(seconds: 30)).toIso8601String()
       : null,
   'location': location(
     owner: answered ? 'Blue' : null,
@@ -129,6 +130,24 @@ Future<void> capture(WidgetTester tester, GlobalKey key, String name) async {
 }
 
 void main() {
+  test('off-campus quiz fixes just inside and outside 50 km', () {
+    final area = QuizPlayArea();
+    final old = DateTime.utc(2020);
+    expect(area.unavailableReason, isNotNull);
+    area.accept(CampusFix(const CampusPoint(-98.17525, 26.75446), 90, old));
+    expect(area.unavailableReason, isNull);
+    area.accept(
+      CampusFix(
+        const CampusPoint(-98.17525, 26.75546),
+        75,
+        old.add(const Duration(seconds: 1)),
+      ),
+    );
+    expect(area.unavailableReason, contains('50 km'));
+    area.accept(CampusFix(const CampusPoint(-98.17525, 26.30546), 3, old));
+    expect(area.unavailableReason, contains('50 km'));
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     final loader = FontLoader('Inter')
@@ -155,7 +174,7 @@ void main() {
       expect(repo.commands[0], repo.commands[1]);
       expect(repo.choices, [true, true]);
       expect(s.attempt!.answered, true);
-      expect(s.cooldownSeconds, inInclusiveRange(599, 600));
+      expect(s.cooldownSeconds, inInclusiveRange(29, 30));
       expect(live.find('horse')!.owner!.id, 'Blue');
       s.dispose();
       live.dispose();
@@ -322,11 +341,14 @@ void main() {
     (tester) async {
       final catalog = QuizCatalog(QuizTransport());
       await catalog.load();
-      const reason = 'A fresh GPS position is required.';
+      final reason = QuizPlayArea().unavailableReason!;
       final session = QuizSession(catalog, 'horse', () => null, () => reason);
       await tester.pumpWidget(MaterialApp(home: QuizScreen(session: session)));
       await tester.pump();
-      expect(find.text(reason), findsOneWidget);
+      expect(
+        find.text('A cowboy never rests, keep moving to play the game'),
+        findsOneWidget,
+      );
       expect(find.text('Retry quiz'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       session.dispose();
@@ -360,165 +382,168 @@ void main() {
     session.dispose();
     catalog.dispose();
   });
-  testWidgets(
-    'landmark Lotties stay visible while proximity gates taps',
-    (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final duck = QuizLocation.fromJson({
-        ...location(id: 'eieab', animation: 'duck', owner: 'Red'),
-        'name': 'Computer Science (EIEAB)',
-        'latitude': 26.30637471,
-        'longitude': -98.17457576,
-      });
-      final proximity = SpotProximity([duck]);
-      final start = DateTime.utc(2026);
-      var now = start;
-      void updateDuckFix(int seconds, CampusPoint point) {
-        now = start.add(Duration(seconds: seconds));
-        proximity.accept(CampusFix(point, 3, now), onCampus: true, now: now);
-      }
+  testWidgets('landmark Lotties open across campus with an eligible fix', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final duck = QuizLocation.fromJson({
+      ...location(id: 'eieab', animation: 'duck', owner: 'Red'),
+      'name': 'Computer Science (EIEAB)',
+      'latitude': 26.306240,
+      'longitude': -98.174249,
+    });
+    final proximity = QuizPlayArea();
+    final start = DateTime.utc(2026);
+    var now = start;
+    void updateDuckFix(int seconds, CampusPoint point) {
+      now = start.add(Duration(seconds: seconds));
+      proximity.accept(CampusFix(point, 3, now));
+    }
 
-      final locations = [
-        QuizLocation.fromJson(location(owner: 'Blue')),
-        QuizLocation.fromJson(
-          location(id: 'plant', animation: 'plant', owner: 'Red'),
-        ),
-        QuizLocation.fromJson(
-          location(id: 'cats', animation: 'cats', owner: 'Blue'),
-        ),
-        duck,
-      ];
-      final positions = {
-        'horse': const Offset(100, 220),
-        'horse#0': const Offset(100, 220),
-        'plant': const Offset(290, 220),
-        'plant#0': const Offset(290, 220),
-        'cats': const Offset(195, 430),
-        'cats#0': const Offset(195, 430),
-        'eieab': const Offset(195, 600),
-        'eieab#0': const Offset(195, 600),
-      };
-      final key = GlobalKey();
-      final opened = <String>[];
-      var canOpen = true;
-      Future<void> render(Set<String> revealed) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: RepaintBoundary(
-                key: key,
-                child: ColoredBox(
-                  color: const Color(0xffc9ddd3),
-                  child: QuizMarkers(
-                    locations: locations,
-                    positions: positions,
-                    revealed: {...revealed, ...proximity.revealedSpots(now)},
-                    canOpen: (point) => point.id == duck.id
-                        ? proximity.attackReason(point, now) == null
-                        : canOpen,
-                    onOpen: (point) => opened.add(point.id),
-                  ),
+    final locations = [
+      QuizLocation.fromJson(location(owner: 'Blue')),
+      QuizLocation.fromJson(
+        location(id: 'plant', animation: 'plant', owner: 'Red'),
+      ),
+      QuizLocation.fromJson(
+        location(id: 'cats', animation: 'cats', owner: 'Blue'),
+      ),
+      duck,
+    ];
+    final positions = {
+      'horse': const Offset(100, 220),
+      'horse#0': const Offset(100, 220),
+      'plant': const Offset(290, 220),
+      'plant#0': const Offset(290, 220),
+      'cats': const Offset(195, 430),
+      'cats#0': const Offset(195, 430),
+      'eieab': const Offset(195, 600),
+      'eieab#0': const Offset(195, 600),
+    };
+    final key = GlobalKey();
+    final opened = <String>[];
+    var canOpen = false;
+    Future<void> render() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RepaintBoundary(
+              key: key,
+              child: ColoredBox(
+                color: const Color(0xffc9ddd3),
+                child: QuizMarkers(
+                  locations: locations,
+                  positions: positions,
+                  canOpen: (point) => point.id == duck.id
+                      ? proximity.unavailableReason == null
+                      : canOpen,
+                  onOpen: (point) => opened.add(point.id),
                 ),
               ),
             ),
           ),
-        );
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 200)),
-        );
-        await tester.pump(const Duration(milliseconds: 400));
-      }
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+    }
 
-      await render({});
-      final horseMarker = find.byKey(const ValueKey('horse:0'));
-      final duckMarker = find.byKey(const ValueKey('eieab:0'));
-      expect(horseMarker, findsOneWidget);
-      expect(duckMarker, findsOneWidget);
-      expect(
-        tester
-            .widget<TeamLottie>(
-              find.descendant(
-                of: duckMarker,
-                matching: find.byType(TeamLottie),
-              ),
-            )
-            .color,
-        duck.owner!.color,
-      );
-      await capture(tester, key, 'locked-animations-390x844');
-      await tester.tap(horseMarker, warnIfMissed: false);
-      await tester.tap(duckMarker, warnIfMissed: false);
-      expect(opened, isEmpty, reason: 'outside proximity cannot open a quiz');
-      await render({'horse', 'plant', 'cats'});
-      expect(find.byKey(const ValueKey('horse:0')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('horse:0')));
-      expect(opened, ['horse']);
-      canOpen = false;
-      await render({'horse', 'plant', 'cats'});
-      await tester.tap(find.byKey(const ValueKey('horse:0')));
-      expect(opened, [
-        'horse',
-      ], reason: 'lost eligibility blocks even a revealed marker');
-      canOpen = true;
-      updateDuckFix(0, duck.point);
-      await render({'horse', 'plant', 'cats'});
-      expect(duckMarker, findsOneWidget);
-      await tester.tap(duckMarker, warnIfMissed: false);
-      expect(opened, ['horse'], reason: 'entry still requires confirmed GPS fixes');
-      updateDuckFix(3, duck.point);
-      await render({'horse', 'plant', 'cats'});
-      expect(duckMarker, findsOneWidget);
-      expect(
-        tester
-            .widget<TeamLottie>(
-              find.byKey(
-                const ValueKey('assets/animations/animals/walking-duck.json'),
-              ),
-            )
-            .color,
-        duck.owner!.color,
-      );
-      await tester.tap(duckMarker);
-      expect(opened, ['horse', 'eieab']);
-      expect(
-        tester
-            .widget<TeamLottie>(
-              find.byKey(
-                const ValueKey('assets/animations/animals/stallion.json'),
-              ),
-            )
-            .color,
-        const Color(0xff77bfff),
-      );
-      await capture(tester, key, 'animations-390x844');
-      await tester.pump(const Duration(milliseconds: 500));
-      await capture(tester, key, 'animations-midframe-390x844');
-      locations[0] = QuizLocation.fromJson(location(owner: 'Red', revision: 2));
-      await render({'horse', 'plant', 'cats'});
-      await capture(tester, key, 'owner-changed-390x844');
-      locations[0] = QuizLocation.fromJson(location(revision: 3));
-      await render({'horse', 'plant', 'cats'});
-      await capture(tester, key, 'unclaimed-390x844');
-      final outside = CampusPoint(
-        duck.point.longitude + .001,
-        duck.point.latitude,
-      );
-      updateDuckFix(4, outside);
-      await render({});
-      expect(duckMarker, findsOneWidget);
-      await tester.tap(duckMarker);
-      expect(opened, ['horse', 'eieab'], reason: 'tap rechecks entry distance');
-      updateDuckFix(7, outside);
-      await render({});
-      expect(duckMarker, findsOneWidget);
-      expect(horseMarker, findsOneWidget);
-      await tester.tap(duckMarker, warnIfMissed: false);
-      expect(opened, ['horse', 'eieab'], reason: 'departure locks the quiz');
-      expect(tester.takeException(), null);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+    await render();
+    final horseMarker = find.byKey(const ValueKey('horse:0'));
+    final duckMarker = find.byKey(const ValueKey('eieab:0'));
+    expect(horseMarker, findsOneWidget);
+    expect(duckMarker, findsOneWidget);
+    expect(
+      tester
+          .widget<TeamLottie>(
+            find.descendant(of: duckMarker, matching: find.byType(TeamLottie)),
+          )
+          .color,
+      duck.owner!.color,
+    );
+    await capture(tester, key, 'locked-animations-390x844');
+    await tester.tap(horseMarker, warnIfMissed: false);
+    await tester.tap(duckMarker, warnIfMissed: false);
+    expect(opened, isEmpty, reason: 'unavailable GPS blocks taps');
+    canOpen = true;
+    await render();
+    expect(find.byKey(const ValueKey('horse:0')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('horse:0')));
+    expect(opened, ['horse']);
+    canOpen = false;
+    await render();
+    await tester.tap(find.byKey(const ValueKey('horse:0')));
+    expect(opened, [
+      'horse',
+    ], reason: 'lost eligibility blocks even a revealed marker');
+    canOpen = true;
+    updateDuckFix(0, duck.point);
+    await render();
+    expect(duckMarker, findsOneWidget);
+    updateDuckFix(3, duck.point);
+    await render();
+    expect(duckMarker, findsOneWidget);
+    expect(
+      tester
+          .widget<TeamLottie>(
+            find.byKey(
+              const ValueKey('assets/animations/animals/walking-duck.json'),
+            ),
+          )
+          .color,
+      duck.owner!.color,
+    );
+    await tester.tap(duckMarker);
+    expect(opened, ['horse', 'eieab']);
+    expect(
+      tester
+          .widget<TeamLottie>(
+            find.byKey(
+              const ValueKey('assets/animations/animals/stallion.json'),
+            ),
+          )
+          .color,
+      const Color(0xff77bfff),
+    );
+    await capture(tester, key, 'animations-390x844');
+    await tester.pump(const Duration(milliseconds: 500));
+    await capture(tester, key, 'animations-midframe-390x844');
+    locations[0] = QuizLocation.fromJson(location(owner: 'Red', revision: 2));
+    await render();
+    await capture(tester, key, 'owner-changed-390x844');
+    locations[0] = QuizLocation.fromJson(location(revision: 3));
+    await render();
+    await capture(tester, key, 'unclaimed-390x844');
+    final outside = CampusPoint(
+      duck.point.longitude + .001,
+      duck.point.latitude,
+    );
+    updateDuckFix(4, outside);
+    await render();
+    expect(duckMarker, findsOneWidget);
+    await tester.tap(duckMarker);
+    expect(opened, [
+      'horse',
+      'eieab',
+      'eieab',
+    ], reason: 'tap works beyond entry distance');
+    updateDuckFix(7, outside);
+    await render();
+    expect(duckMarker, findsOneWidget);
+    expect(horseMarker, findsOneWidget);
+    await tester.tap(duckMarker, warnIfMissed: false);
+    expect(opened, [
+      'horse',
+      'eieab',
+      'eieab',
+      'eieab',
+    ], reason: 'departure keeps the quiz available');
+    expect(tester.takeException(), null);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

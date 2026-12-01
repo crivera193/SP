@@ -9,6 +9,8 @@ import 'package:nearby/nearby.dart';
 import 'package:universal_ble/universal_ble.dart';
 
 import 'friend_protocol.dart';
+import 'player_chat.dart';
+import 'nearby_profile.dart';
 import 'hat_tip.dart';
 import 'nearby_models.dart';
 
@@ -20,6 +22,7 @@ final _uuid = RegExp(r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
 /// Keeps the SP encounter and encrypted friend protocol on a single BLE radio.
 class BleNearbyRadio implements NearbyRadio {
   BleNearbyRadio({
+    this.profile,
     required this.identity,
     required this.onIdentity,
     required this.teams,
@@ -30,6 +33,12 @@ class BleNearbyRadio implements NearbyRadio {
   static NearbyService _newService() =>
       NearbyService(localDisplayName: 'SP Vaquero');
 
+  final NearbyProfile? profile;
+  bool socketsSupported = false;
+  List<PlayerChat> get chats => [
+    for (final link in _connections.values)
+      if (link.chat case final chat?) chat,
+  ];
   final String? Function() identity;
   final void Function(String peerSession, String code) onIdentity;
   final HatTipTeams teams;
@@ -119,6 +128,26 @@ class BleNearbyRadio implements NearbyRadio {
     if (_generation != generation) return;
     final service = _createService();
     _service = service;
+    if (profile != null) {
+      await profile!.load();
+      try {
+        socketsSupported =
+            await PlayerChat.native.invokeMethod<bool>('supported') == true;
+      } on MissingPluginException {
+        socketsSupported = false;
+      }
+      if (_service != service) return;
+      PlayerChat.native.setMethodCallHandler((call) async {
+        if (_service != service || call.method != 'event') return;
+        final data = call.arguments;
+        if (data is Map && data['state'] is String && data['id'] is String) {
+          for (final chat in chats) {
+            if (chat.id == data['id'])
+              chat.event(data['state'] as String, data['body']);
+          }
+        }
+      });
+    }
     _session = session;
     _config = config;
     _challenge = challenge;
@@ -143,6 +172,8 @@ class BleNearbyRadio implements NearbyRadio {
               device,
               isCentral: _initiated.remove(device),
             );
+            final old = _connections[link.id];
+            if (old != null) _endChat(old);
             _connections[link.id] = link;
             debugPrint(
               'SP Nearby connected over BLE (${link.isCentral ? 'initiator' : 'acceptor'})',
@@ -150,7 +181,10 @@ class BleNearbyRadio implements NearbyRadio {
             unawaited(_exchange(service, link));
           case PeerConnectionState.disconnected:
             final link = _connections.remove(event.peer.id);
-            if (link != null) unawaited(_closeSignalClient(link));
+            if (link != null) {
+              _endChat(link);
+              unawaited(_closeSignalClient(link));
+            }
             onChanged();
           default:
             break;
@@ -226,6 +260,7 @@ class BleNearbyRadio implements NearbyRadio {
     );
     for (final link in _connections.values.toList()) {
       if (now.difference(link.lastSeen) > config.encounter) {
+        _endChat(link);
         _connections.remove(link.id);
         unawaited(_closeSignalClient(link));
         unawaited(service.disconnectPeer(link.id).catchError((Object _) {}));
@@ -340,6 +375,12 @@ class BleNearbyRadio implements NearbyRadio {
     }
   }
 
+  void _endChat(_Connection link) {
+    final chat = link.chat;
+    link.chat = null;
+    if (chat != null) unawaited(chat.end(null, notifyPeer: false));
+  }
+
   Future<void> _closeSignalClient(_Connection link) async {
     if (Platform.isAndroid && !link.isCentral) {
       await _androidRssi
@@ -363,6 +404,8 @@ class BleNearbyRadio implements NearbyRadio {
             'session': _session,
             'identity': code,
             'team': teams.ownTeamId,
+            if (socketsSupported && NearbyProfile.validName(profile?.username))
+              'socket_user': profile!.username,
           });
         }
       }
@@ -430,6 +473,21 @@ class BleNearbyRadio implements NearbyRadio {
       final team = data['team'];
       link.team = team is String && team.length <= 40 ? team : null;
       link.lastSeen = DateTime.now();
+      final name = data['socket_user'];
+      if (socketsSupported &&
+          NearbyProfile.validName(name) &&
+          (link.chat == null ||
+              (link.chat!.state == InviteState.idle &&
+                  link.chat!.username != name))) {
+        link.chat = PlayerChat(
+          name as String,
+          link.device,
+          link.isCentral,
+          (frame) => _send(service, link, frame),
+          onChanged,
+        );
+        onChanged();
+      }
       onIdentity(session, code);
       await _challenge?.call(session);
       if (_service == service) await _confirm?.call(session);
@@ -472,6 +530,11 @@ class BleNearbyRadio implements NearbyRadio {
     }
     final id = data['id'];
     if (id is! String || !_uuid.hasMatch(id)) return;
+    final type = data['type'];
+    if (type is String && type.startsWith('player_')) {
+      await link.chat?.receive(type, id, data['psm']);
+      return;
+    }
     if (data['type'] == 'hat_receipt' && _tips[id] == link.id) {
       _tips.remove(id);
       status = 'Hat tip delivered';
@@ -529,6 +592,9 @@ class BleNearbyRadio implements NearbyRadio {
     final subscriptions = _subscriptions.toList();
     _subscriptions.clear();
     final closingLinks = _connections.values.toList();
+    for (final link in closingLinks) {
+      _endChat(link);
+    }
     _connections.clear();
     _initiated.clear();
     _devices.clear();
@@ -585,6 +651,7 @@ class _Connection {
   bool? lastSignalClose;
   bool reportedMissingSignal = false;
   bool readingSignal = false;
+  PlayerChat? chat;
   String? session, identity, team;
   DateTime lastHello = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime lastSeen = DateTime.now();

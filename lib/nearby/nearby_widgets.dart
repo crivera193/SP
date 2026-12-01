@@ -4,6 +4,8 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;
 import '../player/latest_projection.dart';
 import 'nearby_controller.dart';
 import 'nearby_models.dart';
+import 'player_chat.dart';
+import 'player_chat_tile.dart';
 
 class NearbyButton extends StatelessWidget {
   const NearbyButton({super.key, required this.controller});
@@ -21,7 +23,12 @@ class NearbyButton extends StatelessWidget {
       label: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 225),
         child: Text(
-          controller.enabled ? controller.status : 'Nearby players',
+          switch (controller.hats?.chats
+              .where((c) => c.state == InviteState.incoming)
+              .firstOrNull) {
+            final chat? => '${chat.username} wants to connect',
+            null => controller.enabled ? controller.status : 'Nearby players',
+          },
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -66,6 +73,12 @@ class NearbyPanel extends StatelessWidget {
               ],
               if (controller.hats case final radio?
                   when controller.running) ...[
+                for (final chat in radio.chats)
+                  PlayerChatTile(
+                    key: ValueKey((chat, chat.id)),
+                    chat: chat,
+                    earned: radio.profile?.stickers ?? const [],
+                  ),
                 if (radio.greeting case final greeting?) Text(greeting),
                 if (radio.status case final status?) Text(status),
                 if (radio.replyTo case final sender?

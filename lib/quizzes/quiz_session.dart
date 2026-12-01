@@ -52,8 +52,9 @@ class QuizSession extends ChangeNotifier {
         busy ||
         retryPending ||
         shotSeconds != 0 ||
-        _clock.elapsedMilliseconds < _nextReadMs)
+        _clock.elapsedMilliseconds < _nextReadMs) {
       return;
+    }
     busy = true;
     try {
       _accept(
@@ -107,7 +108,7 @@ class QuizSession extends ChangeNotifier {
     }
     final reason = unavailableReason(), fix = currentFix();
     if (reason != null || fix == null) {
-      error = reason ?? 'A fresh GPS position is required.';
+      error = reason ?? gameLocationMessage;
       notifyListeners();
       return;
     }
@@ -150,11 +151,12 @@ class QuizSession extends ChangeNotifier {
         attempt?.active != true ||
         location?.friendly == true ||
         shotSeconds == 0 ||
-        retryPending)
+        retryPending) {
       return;
+    }
     final reason = unavailableReason(), fix = currentFix();
     if (reason != null || fix == null) {
-      error = reason ?? 'A fresh GPS position is required.';
+      error = reason ?? gameLocationMessage;
       notifyListeners();
       return;
     }

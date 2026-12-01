@@ -12,7 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../map/campus_geography.dart';
 import '../map/campus_style.dart';
 import '../map/campus_fix.dart';
-import '../games/spot_proximity.dart';
+import '../quizzes/quiz_play_area.dart';
 import '../quizzes/quiz_models.dart';
 import '../quizzes/quiz_repository.dart';
 import '../quizzes/quiz_session.dart';
@@ -30,6 +30,8 @@ import '../nearby/verified_friend_book.dart';
 import '../nearby/online_friend_directory.dart';
 import '../nearby/offline_nearby_repository.dart';
 import '../nearby/contact_log.dart';
+import '../nearby/nearby_profile.dart';
+import '../trainer/trainer_profile.dart';
 import '../nearby/contact_progress_sync.dart';
 import '../nearby/hat_tip.dart';
 import '../teams/team_membership.dart';
@@ -71,7 +73,14 @@ class _MapScreenState extends State<MapScreen>
           .save(widget.membership.team!, widget.membership.choices)
           .catchError((Object _) {}),
     );
+    // Prime the account cache during online map bootstrap; the radio only reads local data.
+    unawaited(
+      SupabaseTrainerRepository(
+        client,
+      ).load().then<void>((_) {}).catchError((Object _) {}),
+    );
     final radio = BleNearbyRadio(
+      profile: NearbyProfile(book.account),
       identity: () => book.selfCode,
       onIdentity: local.identify,
       teams: teams,
@@ -141,28 +150,8 @@ class _MapScreenState extends State<MapScreen>
   late final QuizCatalog _quizzes;
   final _quizPlacement = ValueNotifier<Map<String, Offset>?>(null);
   late final LatestProjection<Map<String, Offset>> _quizProjector;
-  final _proximity = SpotProximity(const []);
+  final _quizArea = QuizPlayArea();
   bool _quizOpen = false;
-
-  Set<String> _revealedSpots = const <String>{};
-
-  void _updateProximity(void Function() update) {
-    final previousState = _proximity.state;
-    final previousSpot = _proximity.selected?.id;
-    final previousReveals = _revealedSpots;
-    update();
-    final nextReveals = _proximity.revealedSpots(DateTime.now());
-    _revealedSpots = nextReveals;
-    final revealsChanged =
-        previousReveals.length != nextReveals.length ||
-        !previousReveals.containsAll(nextReveals);
-    if (mounted &&
-        (previousState != _proximity.state ||
-            previousSpot != _proximity.selected?.id ||
-            revealsChanged)) {
-      setState(() {});
-    }
-  }
 
   final _travel = CowboyTravel();
 
@@ -315,7 +304,6 @@ class _MapScreenState extends State<MapScreen>
       if (hasMapboxConfiguration) _quizzes.setActive(false);
       _pendingGps = null;
       unawaited(_stopGps());
-      _updateProximity(_proximity.unavailable);
 
       _syncQuizLocations();
       _clearTravel();
@@ -348,9 +336,6 @@ class _MapScreenState extends State<MapScreen>
 
   void _quizCatalogChanged() {
     if (!mounted) return;
-    _updateProximity(
-      () => _proximity.replaceSpots(_quizzes.points, DateTime.now()),
-    );
     setState(() {});
     _syncQuizLocations();
   }
@@ -360,13 +345,11 @@ class _MapScreenState extends State<MapScreen>
     if (point == null) return 'This quiz location is unavailable.';
     if (!_foreground) return 'Return to SP to answer.';
     if (_quizzes.error != null) return _quizzes.error;
-    return _proximity.attackReason(point, DateTime.now());
+    return _quizArea.unavailableReason;
   }
 
   Future<void> _openQuiz(QuizLocation point) async {
-    if (_quizOpen ||
-        !_revealedSpots.contains(point.id) ||
-        _quizReason(point.id) != null) {
+    if (_quizOpen) {
       return;
     }
     _quizOpen = true;
@@ -376,7 +359,7 @@ class _MapScreenState extends State<MapScreen>
     final session = QuizSession(
       _quizzes,
       point.id,
-      () => _proximity.currentFix,
+      () => _quizArea.currentFix,
       () => _quizReason(point.id),
     );
     try {
@@ -389,7 +372,6 @@ class _MapScreenState extends State<MapScreen>
       session.dispose();
       _quizOpen = false;
       if (mounted) {
-        _updateProximity(_proximity.dismiss);
         unawaited(_quizzes.load());
       }
     }
@@ -420,7 +402,6 @@ class _MapScreenState extends State<MapScreen>
   // Visibility is independent of freshness: retain only the cosmetic last
   // accepted position. _lastPosition is cleared so it is not a current fix.
   void _holdTravel() {
-    _updateProximity(_proximity.unavailable);
     _cowboyMotion.stop();
     _travel.pause();
     _travelTicker.stop();
@@ -439,7 +420,6 @@ class _MapScreenState extends State<MapScreen>
     }
 
     final now = DateTime.now();
-    _updateProximity(() => _proximity.refresh(now));
     final position = _lastPosition;
 
     if (position != null &&
@@ -581,7 +561,6 @@ class _MapScreenState extends State<MapScreen>
   // ==========================================
 
   Future<void> _load() async {
-    _updateProximity(_proximity.unavailable);
     _quizProjector.cancel();
     _quizPlacement.value = null;
 
@@ -895,6 +874,14 @@ class _MapScreenState extends State<MapScreen>
 
     final now = DateTime.now();
 
+    _quizArea.accept(
+      CampusFix(
+        CampusPoint(position.longitude, position.latitude),
+        position.accuracy,
+        position.timestamp,
+      ),
+    );
+
     if (_latestFixTime != null &&
         !position.timestamp.isAfter(_latestFixTime!)) {
       return;
@@ -925,7 +912,6 @@ class _MapScreenState extends State<MapScreen>
 
     // Hide Vaquero outside campus.
     if (!campus.contains(point)) {
-      _updateProximity(_proximity.unavailable);
       _cowboyMotion.stop();
       _clearTravel();
 
@@ -960,14 +946,6 @@ class _MapScreenState extends State<MapScreen>
       _holdTravel();
       return;
     }
-
-    _updateProximity(
-      () => _proximity.accept(
-        CampusFix(point, position.accuracy, position.timestamp),
-        onCampus: true,
-        now: now,
-      ),
-    );
 
     if (_travel.moving && !_travelTicker.isActive) {
       _previousTravelTick = null;
@@ -1190,8 +1168,7 @@ class _MapScreenState extends State<MapScreen>
                   : QuizMarkers(
                       locations: _quizzes.points,
                       positions: positions,
-                      revealed: _revealedSpots,
-                      canOpen: (point) => _quizReason(point.id) == null,
+                      canOpen: (point) => point.enabled,
                       onOpen: (point) => unawaited(_openQuiz(point)),
                     ),
             ),

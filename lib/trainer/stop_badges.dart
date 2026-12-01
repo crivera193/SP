@@ -113,14 +113,14 @@ class StopBadgeCollection extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
-        stickers ? 'Duck stickers' : 'Location badges',
+        stickers ? 'Capture stickers' : 'Location badges',
         style: Theme.of(context).textTheme.titleLarge,
       ),
       const SizedBox(height: 8),
       if (badges.isEmpty)
         Text(
           stickers
-              ? 'Capture a stop to earn a duck sticker.'
+              ? 'Capture a stop to earn a sticker.'
               : 'No locations captured yet.',
         ),
       Wrap(

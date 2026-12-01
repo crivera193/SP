@@ -15,7 +15,7 @@ Each successful capture also awards one animated Walking Duck sticker. The serve
 
 ## Football quizzes and trainer profiles · November 29, 2026
 
-All enabled stops use shared Supabase health. With the standard configuration, each starts at 100 HP. Each of four correct kicks removes 6.25 HP. Wrong answers, misses and 15-second timeouts deal zero damage. Partial damage carries across attackers. The final damaging kick captures the stop for the attacker’s permanent team, restores full health and ends that attack. Players cannot attack their own stop. Supabase snapshots the rules when the attack starts and enforces a ten-minute cooldown per player and stop from the final question or an earlier capture. Closing the app retains both the result and the cooldown. The result card shows the goal letter and selected answer on separate lines.
+All enabled stops use shared Supabase health. With the standard configuration, each starts at 100 HP. Each correct kick removes half the maximum HP, capped at the remaining health. Two correct answers capture a full-health stop. Wrong answers, misses and 75-second timeouts deal zero damage. Partial damage carries across attackers. The final damaging kick captures the stop for the attacker’s permanent team, restores full health and ends that attack. Players cannot attack their own stop. Supabase snapshots the rules at the start of an attack. Players can start another round immediately after finishing at an eligible stop. An unfinished round expires after 30 seconds of inactivity following an answer or shot deadline. The result card shows the goal letter and selected answer on separate lines.
 
 Football clients request four labeled goals. SP selects an unused question for the player's team and snapshots the approved choices and answer. Ollama returns a multiple-choice stem, four options and the correct answer text. SP validates the response, shuffles the options and grades kicks against the private goal index. Previously saved questions reopen with their original choices. Configure text alternatives in `sp_quiz.choice_distractors`. Numerical exercises use numeric alternatives.
 
@@ -79,11 +79,8 @@ team hue applies to both forms, retaining Lottie shading and dark details.
 
 ## Computer Science (EIEAB)
 
-The local EIEAB migration adds a quiz on the mapped pedestrian path north of
-the [Interdisciplinary Engineering & Academic Building](https://www.utrgv.edu/cecs/departments/csci/ta-center/index.htm).
-It uses the existing placeholder question and the same GPS, tap, scoring and
-cooldown rules as other landmarks. The outdoor anchor comes from the bundled
-campus map over OpenStreetMap way 1361378090.
+The EIEAB duck stop is anchored at latitude 26.306240, longitude -98.174249.
+The marker and quiz entry radius use the same catalog coordinates.
 
 The nearby marker uses Richard Sahala Hartanto's
 [Walking Duck](https://lottiefiles.com/free-animation/walking-duck-jA9wVMhdgK).

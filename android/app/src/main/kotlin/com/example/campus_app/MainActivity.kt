@@ -5,11 +5,13 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var playerSockets: PlayerSockets? = null
     private var nearbyRssi: NearbyRssiReader? = null
     private var nearbyChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        playerSockets = PlayerSockets(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         val reader = NearbyRssiReader(applicationContext)
         nearbyRssi = reader
         nearbyChannel = MethodChannel(
@@ -31,6 +33,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        playerSockets?.dispose()
+        playerSockets = null
         nearbyChannel?.setMethodCallHandler(null)
         nearbyRssi?.close(null)
         nearbyChannel = null

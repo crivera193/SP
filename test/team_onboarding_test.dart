@@ -1,3 +1,5 @@
+import 'package:campus_app/auth/registration_username_screen.dart';
+import 'package:campus_app/trainer/trainer_profile.dart';
 import 'team_fixtures.dart';
 import 'dart:async';
 import 'package:campus_app/teams/team_gate.dart';
@@ -73,6 +75,41 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     }
   }
+
+  testWidgets(
+    'new player chooses a team, sees its spotlight, then saves a username',
+    (tester) async {
+      final trainer = _RegistrationTrainer();
+      await open(
+        tester,
+        MemoryTeams(),
+        child: RegistrationProfileGate(
+          repository: trainer,
+          child: const Text('MAIN APP'),
+        ),
+      );
+      expect(find.byType(RegistrationUsernameScreen), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('team-art_stuff')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Choose team'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<RegistrationUsernameScreen>(
+              find.byType(RegistrationUsernameScreen),
+            )
+            .teamColor,
+        artStuff.color,
+      );
+      expect(find.bySemanticsLabel('Forward-facing Vaquero'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Vaquero7');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(trainer.username, 'vaquero7');
+      expect(find.text('MAIN APP'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'all hats show info; cancel and system back never save or bypass',
@@ -338,4 +375,35 @@ void main() {
       semantics.dispose();
     },
   );
+}
+
+class _RegistrationTrainer extends Fake implements TrainerRepository {
+  String? username;
+  @override
+  Future<TrainerSnapshot> load() async => TrainerSnapshot(
+    {'username': username, 'display_name': '', 'bio': '', 'revision': 0},
+    {'xp': 0},
+    [
+      {'level': 1, 'min_xp': 0},
+    ],
+    [
+      {'min_level': 1},
+    ],
+    [],
+    {},
+    [
+      {'id': 'cowboy'},
+    ],
+  );
+  @override
+  Future<void> save({
+    required String username,
+    required String name,
+    required String bio,
+    required String major,
+    required String? avatar,
+    required int revision,
+  }) async {
+    this.username = username;
+  }
 }

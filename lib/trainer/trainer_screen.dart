@@ -247,14 +247,7 @@ class _TrainerScreenState extends State<TrainerScreen>
                       ),
                     if (notice != null)
                       Text(notice!, key: const ValueKey('trainer-notice')),
-                    Center(
-                      child: TrainerAvatar(
-                        definition: d.avatar(
-                          editing ? avatar : d.profile['avatar_id'] as String?,
-                        ),
-                        size: 104,
-                      ),
-                    ),
+                    Center(child: TeamHat(team)),
                     if (editing) ...[
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 12),
@@ -415,7 +408,6 @@ class _TrainerScreenState extends State<TrainerScreen>
                       ),
                     ],
                     if (busy) const LinearProgressIndicator(),
-                    Center(child: TeamHat(team)),
                     if (!editing)
                       Center(
                         child: Text(
@@ -482,9 +474,6 @@ class _TrainerScreenState extends State<TrainerScreen>
                             Text(
                               'Nearby-friend level ${d.progress['friend_level']}',
                             ),
-                            const Text(
-                              'The higher of your two levels sets your kick difficulty.',
-                            ),
                             const SizedBox(height: 12),
                             Text(
                               '${d.settings['correct_xp']} XP per correct kick · ${d.settings['capture_xp']} capture bonus',
@@ -509,50 +498,6 @@ class _TrainerScreenState extends State<TrainerScreen>
                           ),
                       ],
                     ),
-                    for (final kind in ['badge', 'achievement']) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 20, bottom: 8),
-                        child: Text(
-                          kind == 'badge' ? 'Badges' : 'Achievements',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      for (final a in d.achievements.where(
-                        (a) => a['kind'] == kind,
-                      ))
-                        Card(
-                          child: ListTile(
-                            leading: Text(
-                              a['earned_at'] != null
-                                  ? a['emblem'] as String
-                                  : '🔒',
-                              style: const TextStyle(fontSize: 28),
-                            ),
-                            title: Text(a['title'] as String),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(a['description'] as String),
-                                Text(
-                                  a['earned_at'] != null
-                                      ? 'Earned'
-                                      : '${a['value']} / ${a['target']}',
-                                ),
-                                if (a['earned_at'] == null)
-                                  LinearProgressIndicator(
-                                    value:
-                                        ((a['value'] as num) /
-                                                (a['target'] as num))
-                                            .clamp(0, 1)
-                                            .toDouble(),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (!d.achievements.any((a) => a['kind'] == kind))
-                        const Text('More milestones are on their way.'),
-                    ],
                   ],
                 ),
               ),

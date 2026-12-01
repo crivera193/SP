@@ -1,3 +1,4 @@
+import '../nearby/nearby_profile.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -143,7 +144,7 @@ class SupabaseQuizRepository implements QuizRepository, KickRepository {
   Map<String, dynamic> _fix(CampusFix f) => {
     'latitude': f.point.latitude,
     'longitude': f.point.longitude,
-    'accuracy_meters': f.accuracy,
+    'accuracy_meters': f.accuracy.isFinite ? f.accuracy : null,
     'fix_at': f.timestamp.toUtc().toIso8601String(),
   };
   @override
@@ -188,18 +189,28 @@ class SupabaseQuizRepository implements QuizRepository, KickRepository {
     int dx,
     int dy,
     CampusFix fix,
-  ) async => QuizAttempt.fromJson(
-    Map<String, dynamic>.from(
-      await _rpc('sp_quiz_kick', {
-            'attempt_id': attempt,
-            'command_id': command,
-            'dx': dx,
-            'dy': dy,
-            ..._fix(fix),
-          })
-          as Map,
-    ),
-  );
+  ) async {
+    final receipt = QuizAttempt.fromJson(
+      Map<String, dynamic>.from(
+        await _rpc('sp_quiz_kick', {
+              'attempt_id': attempt,
+              'command_id': command,
+              'dx': dx,
+              'dy': dy,
+              ..._fix(fix),
+            })
+            as Map,
+      ),
+    );
+
+    if (receipt.duckSticker case final sticker?) {
+      await NearbyProfile(
+        userId,
+      ).rememberStickers([sticker.animation]).catchError((Object _) {});
+    }
+    return receipt;
+  }
+
   @override
   Future<QuizAttempt> answer(
     String attempt,
