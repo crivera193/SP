@@ -17,7 +17,7 @@ Each successful capture also awards one animated Walking Duck sticker. The serve
 
 All enabled stops use shared Supabase health. With the standard configuration, each starts at 100 HP. Each of four correct kicks removes 6.25 HP. Wrong answers, misses and 15-second timeouts deal zero damage. Partial damage carries across attackers. The final damaging kick captures the stop for the attacker’s permanent team, restores full health and ends that attack. Players cannot attack their own stop. Supabase snapshots the rules when the attack starts and enforces a ten-minute cooldown per player and stop from the final question or an earlier capture. Closing the app retains both the result and the cooldown. The result card shows the goal letter and selected answer on separate lines.
 
-New football-capable clients request four labeled goals. The existing Ollama worker generates its vetted statement using the player's topic. SP snapshots the exact claimed rules, turns the answer into a blank and shuffles four distinct choices. The correct goal stays private. Existing binary attempts retain their original format. Configure extra text distractors in `sp_quiz.choice_distractors`; numerical exercises use distinct numeric alternatives.
+Football clients request four labeled goals. SP selects an unused question for the player's team and snapshots the approved choices and answer. Ollama returns a multiple-choice stem, four options and the correct answer text. SP validates the response, shuffles the options and grades kicks against the private goal index. Previously saved questions reopen with their original choices. Configure text alternatives in `sp_quiz.choice_distractors`. Numerical exercises use numeric alternatives.
 
 Each stop offers four generated questions per round. Supabase snapshots the length from `sp_quiz.progression_settings.questions_per_round` at entry. An answered kick unlocks **Next question** immediately, including after a miss. The last result starts a ten-minute cooldown for that player at that stop. Reopening an unfinished round resumes its current question or result. Advancement requires the same player, an answered predecessor, the current stop revision and a fresh in-range fix. Retries return the same successor. The updated app retires an unanswered binary question when entering that stop, preserving historical records and scores. The round endpoint is added by `20261129020000_sp_football_rounds.sql`.
 
@@ -117,6 +117,8 @@ Publish the worker from the SP root with the .NET SDK.
 ```powershell
 dotnet publish tool/sp-quiz-worker/SpQuizWorker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o tmp/sp-quiz-worker-service
 ```
+
+For an existing service, apply `20261201030000_sp_native_multiple_choice.sql` after the football question deduplication migration, then run `service.ps1 -Action Update -Package <published-directory>` in an administrator PowerShell. Update replaces the executable in place and preserves the installed model and service configuration.
 
 Create `worker.private.json` beside the published executable. Use the
 intended Supabase API URL and API key, a server-only service-role JWT,

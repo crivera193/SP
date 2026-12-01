@@ -10,7 +10,7 @@ configuration were transferred.
 After authentication, the account-keyed `TeamGate` reads the saved team before
 mounting SP's existing map. Unassigned players inspect a floating hat or its named
 button and explicitly confirm a permanent choice. Canceling writes nothing.
-Assigned players skip selection and can inspect their team through the app bar.
+Assigned players skip selection and can see their team in the trainer profile.
 Signing out discards the account's nested navigator, including dialogs. SP keeps
 its existing `@utrgv.edu` policy, auth storage, map, GPS and Bluetooth code.
 

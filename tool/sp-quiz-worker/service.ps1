@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Install', 'Uninstall')]
+    [ValidateSet('Install', 'Update', 'Uninstall')]
     [string] $Action,
     [string] $Package
 )
@@ -23,6 +23,36 @@ function Invoke-ServiceControl([string[]] $Arguments) {
 
 $registered = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
 $installedExe = Join-Path $installDir 'SpQuizWorker.exe'
+if ($Action -eq 'Update') {
+    if (!$registered -or $registered.PathName -ne ('"' + $installedExe + '"')) {
+        throw 'Update requires the registered SP service in ProgramData.'
+    }
+    $source = (Resolve-Path -LiteralPath (Join-Path $Package 'SpQuizWorker.exe')).Path
+    $tag = [Guid]::NewGuid().ToString('N')
+    $staged = Join-Path $installDir "SpQuizWorker.$tag.new"
+    $backup = Join-Path $installDir "SpQuizWorker.$tag.previous"
+    Copy-Item -LiteralPath $source -Destination $staged
+    if ((Get-FileHash -LiteralPath $staged).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
+        throw 'The staged worker differs from the release package.'
+    }
+    Stop-Service -Name $serviceName
+    (Get-Service $serviceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+    try {
+        [IO.File]::Replace($staged, $installedExe, $backup)
+        Start-Service -Name $serviceName
+        (Get-Service $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+    } catch {
+        if (Test-Path -LiteralPath $backup) {
+            Stop-Service -Name $serviceName
+            (Get-Service $serviceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+            [IO.File]::Replace($backup, $installedExe, $staged)
+        }
+        Start-Service -Name $serviceName
+        throw
+    }
+    Get-Service $serviceName
+    return
+}
 if ($Action -eq 'Uninstall') {
     if (!$registered) { return }
     if ($registered.PathName -ne ('"' + $installedExe + '"')) {

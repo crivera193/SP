@@ -173,7 +173,7 @@ void main() {
     },
   );
 
-  testWidgets('SP app bar opens the saved team and closes back to the app', (
+  testWidgets('SP app bar has one trainer profile action', (
     tester,
   ) async {
     await open(
@@ -181,15 +181,9 @@ void main() {
       MemoryTeams()..saved = artStuff,
       child: const MainScreen(),
     );
-    await tester.tap(find.byTooltip('Your permanent team'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Art and Stuff'), findsOneWidget);
-    expect(find.textContaining('Yellow team'), findsOneWidget);
-    await tester.tap(find.text('Close'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byTooltip('Your player profile'), findsOneWidget);
+    expect(find.byTooltip('Your permanent team'), findsNothing);
+    expect(find.text('Sign out'), findsOneWidget);
     expect(find.text('Edinburg Campus'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

@@ -15,7 +15,7 @@ try {
  create table realtime.messages(extension text);
  create function realtime.topic() returns text language sql as $$select ''::text$$;
  create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$select $$;`);
- const files=['20261108010000_sp_permanent_teams','20261105010000_sp_bluetooth_nearby','20261115010000_sp_friend_communication','20261116010000_sp_offline_friend_directory','20261116020000_sp_durable_offline_friends','20261116030000_sp_short_friend_codes','20261117010000_sp_location_quizzes','20261118010000_sp_bluetooth_contacts','20261118011000_sp_level_quiz_points','20261123010000_sp_generated_location_quizzes','20261123011000_sp_quiz_generation_topics','20261123231500_sp_quiz_rotate_exhausted_topics','20261129010000_sp_football_quiz','20261129020000_sp_football_rounds'];
+ const files=['20261108010000_sp_permanent_teams','20261105010000_sp_bluetooth_nearby','20261115010000_sp_friend_communication','20261116010000_sp_offline_friend_directory','20261116020000_sp_durable_offline_friends','20261116030000_sp_short_friend_codes','20261117010000_sp_location_quizzes','20261118010000_sp_bluetooth_contacts','20261118011000_sp_level_quiz_points','20261123010000_sp_generated_location_quizzes','20261123011000_sp_quiz_generation_topics','20261123231500_sp_quiz_rotate_exhausted_topics','20261124160000_sp_quiz_team_topic_mix','20261129010000_sp_football_quiz','20261129020000_sp_football_rounds'];
  for(const file of files) await db.exec(await readFile(new URL('../supabase/migrations/'+file+'.sql',import.meta.url),'utf8'));
  await sql('insert into auth.users values($1,$2)',[player,'football@utrgv.edu']);
  await db.exec("update sp_quiz.locations set latitude=0,longitude=0;update sp_quiz.generation_settings set enabled=true;update sp_quiz.generation_topics set enabled=(id='math-stargate')");
@@ -44,6 +44,86 @@ try {
  const saved=await rpc('sp_trainer_read');assert.equal(saved.profile.avatar_id,'fox');assert.equal(saved.progress.xp,125);assert.equal(saved.progress.captures,1);
  await db.exec('reset role');
  assert.equal((await sql('select sp_quiz.training_level($1) lvl',[player]))[0].lvl,2);
+ // Reproduce the retry using the other truth value of the same saved fact.
+ await db.exec('begin');
+ await sql("update sp_quiz.attempts set answered_at=now()-interval '2 hours' where id=$1",[a.id]);
+ await auth();
+ const repeat=await begin();
+ await db.exec('reset role;set role service_role');
+ const duplicate=await rpc('sp_quiz_generation_claim');
+ assert.equal(duplicate.topic.id,'math-stargate');
+ assert.equal(await rpc('sp_quiz_generation_finish',[repeat.id,duplicate.token,
+   'UTRGV STARGATE antennas can track spacecraft.',true]),false,'same blank violates football uniqueness');
+ await db.exec('rollback');
+ await db.exec(await readFile(new URL('../supabase/migrations/20261201020000_sp_skip_used_football_questions.sql',import.meta.url),'utf8'));
+ await db.exec('begin');
+ await sql("update sp_quiz.attempts set answered_at=now()-interval '2 hours' where id=$1",[a.id]);
+ await auth();
+ const pending=await begin();
+ await db.exec('reset role;set role service_role');
+ const exhausted=await rpc('sp_quiz_generation_claim');
+ assert.equal(exhausted.id,pending.id);
+ assert.equal(exhausted.topic,null,'one football exposure exhausts the fixed fact for this player');
+ await db.exec('reset role');
+ await sql("update sp_quiz.generation_topics set enabled=(id='math-linear-equation')");
+ const [firstInput]=await sql("select sp_quiz.exercise_rules(rules,$1) r from sp_quiz.generation_topics where enabled",[pending.id]);
+ // A historic paraphrase still has its original, resolved wording snapshot.
+ await sql("update sp_quiz.attempts set claimed_rules=$2,generation_topic='math-linear-equation' where id=$1",[a.id,JSON.stringify(firstInput.r)]);
+ await sql("update sp_quiz.attempts set worker_deadline=now()-interval '1 second' where id=$1",[pending.id]);
+ await db.exec('set role service_role');
+ const exercise=await rpc('sp_quiz_generation_claim');
+ assert.equal(exercise.topic.id,'math-linear-equation');
+ assert.notEqual(exercise.topic.rules.wording,firstInput.r.wording);
+ await db.exec('reset role');
+ await sql("update sp_quiz.attempts set worker_deadline=now()-interval '1 second' where id=$1",[pending.id]);
+ await db.exec('set role service_role');
+ const reclaimed=await rpc('sp_quiz_generation_claim');
+ assert.deepEqual(reclaimed.topic.rules,exercise.topic.rules,'recover the identical unpublished exercise');
+ const freshRules=reclaimed.topic.rules;
+ const generated=freshRules.wording.replace('{value}', freshRules.correct);
+ assert.equal(await rpc('sp_quiz_generation_finish',[pending.id,exercise.token,generated,true]),false);
+ assert.equal(await rpc('sp_quiz_generation_finish',[pending.id,reclaimed.token,generated,true]),true);
+ await auth();
+ const published=await begin();
+ assert.equal(published.id,pending.id);
+ assert.equal(published.choices.length,4);
+ assert.equal(published.prompt,freshRules.wording.replace('{value}','____'));
+ await db.exec('rollback');
+ console.log('Reproduced the old duplicate blank, skipped the used fact, recovered a fresh exercise and published four choices.');
+ await db.exec(await readFile(new URL('../supabase/migrations/20261201030000_sp_native_multiple_choice.sql',import.meta.url),'utf8'));
+ for (const topic of ['math-stargate','math-binary','math-linear-equation']) {
+   await db.exec('begin');
+   await db.exec('reset role');
+   await sql('update sp_quiz.generation_topics set enabled=(id=$1)',[topic]);
+   // A separate player has no pre-existing football prompts or cooldowns.
+   const id=randomUUID();
+   await sql('insert into auth.users values($1,$2)',[id,'choice@utrgv.edu']);
+   await sql("select set_config('request.jwt.claim.sub',$1,false)",[id]);
+   await auth(); await rpc('sp_teams_choose',['math_engineering']);
+   const request=await begin();
+   assert.equal((await sql("select has_function_privilege(current_user,'public.sp_quiz_generation_claim_v2()','execute') ok"))[0].ok,false);
+   await db.exec('reset role;set role service_role');
+   const job=await rpc('sp_quiz_generation_claim_v2');
+   assert.equal(job.id,request.id);assert.equal(job.football,true);
+   const r=job.topic.rules, options=r.options, stem=r.wording.replace('{value}','____');
+   const finish=(q,choices,key)=>rpc('sp_quiz_finish_choices',[job.id,job.token,q,choices,key]);
+   assert.equal(new Set(options).size,4);assert.ok(options.includes(r.correct));
+   assert.equal(await finish('True or false?',options,r.correct),false);
+   assert.equal(await finish(stem,Array(4).fill(r.correct),r.correct),false);
+   assert.equal(await finish(stem,options,options.find(v=>v!==r.correct)),false);
+   assert.equal(await finish(stem,options,r.correct),true);
+   assert.equal(await finish(stem,options,r.correct),false);
+   await db.exec('reset role');
+   assert.equal((await sql('select answer from sp_quiz.attempts where id=$1',[job.id]))[0].answer,null);
+   await auth();
+   const visible=await begin();
+   assert.equal(visible.prompt,stem);assert.deepEqual(new Set(visible.choices),new Set(options));
+   assert.equal(visible.correct_goal,undefined);
+   const shot=await rpc('sp_quiz_kick',[job.id,randomUUID(),[-120,-40,40,120][visible.choices.indexOf(r.correct)],-240,...fix()]);
+   assert.equal(shot.correct,true);
+   await db.exec('rollback');
+ }
+ console.log('Direct four-choice facts, binary conversions and exercises passed publication, private grading and replay checks.');
  // A later correct answer while already leading earns no second capture.
  await db.exec("update sp_quiz.attempts set answered_at=now()-interval '2 hours' where status='answered';update sp_quiz.generation_topics set enabled=(id='math-binary')");
  await auth();const next=await begin();assert.equal(next.kick_level,2);
@@ -116,6 +196,7 @@ try {
  await db.exec(await readFile(new URL('../supabase/migrations/20261130010000_sp_stop_badges.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../supabase/migrations/20261130020000_sp_duck_stickers.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../supabase/migrations/20261130030000_sp_expire_idle_rounds.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../supabase/migrations/20261201010000_sp_gifted_stickers.sql',import.meta.url),'utf8'));
  const history=(await sql("select count(*)::int n from sp_quiz.attempts where captured and status='answered'"))[0].n;
  assert.ok(history>0);assert.equal((await sql('select count(*)::int n from sp_quiz.capture_stickers'))[0].n,history);
  const oldBadges=await sql('select count(*)::int n from sp_quiz.stop_badges');
@@ -328,6 +409,13 @@ try {
  assert.equal((await round(randomUUID())).id,cleanKick.id,'restarting one stop preserves the other stop');
  console.log('Replacement generated, fresh deadline, correct kick, second stop, snapshotted expiry boundary and stop isolation passed.');
  console.log('Idle round expiry: fresh start on reopen and Next, immediate resumes, exact retries and old receipts passed.');
+ await db.exec('reset role');
+ await sql("insert into sp_quiz.gifted_stickers values ($1,'happy'),($1,'hearts')",[winner]);
+ await actor(winner);
+ const gifts=(await rpc('sp_trainer_read')).duck_stickers;
+ assert.equal(gifts.reduce((sum,s)=>sum+s.quantity,0),8);
+ assert.deepEqual((await rpc('sp_trainer_card',[receiptAgain.location.capturer_number])).duck_stickers,gifts);
+ await assert.rejects(sql("insert into sp_quiz.gifted_stickers values ($1,'shiny')",[winner]));
  await db.exec('reset role');
  await db.exec('set role anon');
  await assert.rejects(rpc('sp_trainer_card',[receiptAgain.location.capturer_number]));

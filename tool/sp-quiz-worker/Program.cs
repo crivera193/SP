@@ -281,53 +281,101 @@ internal sealed class QuizWorker(WorkerConfiguration config, ILogger<QuizWorker>
     }
 
     private Task<QuizJob?> Claim(CancellationToken token) =>
-        Rpc<QuizJob>("sp_quiz_generation_claim", new { }, token);
+        Rpc<QuizJob>("sp_quiz_generation_claim_v2", new { }, token);
 
     private Task<bool> Finish(QuizJob job, QuizOutput? output, CancellationToken token) =>
         Rpc<bool>("sp_quiz_generation_finish",
             new { attempt_id = job.Id, claim_token = job.Token, statement = output?.Statement, expected = output?.Answer }, token);
 
+    private static readonly object ChoiceSchema = new
+    {
+        type = "object",
+        properties = new
+        {
+            question = new { type = "string" },
+            choices = new { type = "array", items = new { type = "string" }, minItems = 4, maxItems = 4 },
+            correct_answer = new { type = "string" }
+        },
+        required = new[] { "question", "choices", "correct_answer" },
+        additionalProperties = false
+    };
+
+    private async Task<T?> AskModel<T>(object schema, string instruction, string prompt, CancellationToken token)
+        where T : class
+    {
+        using var response = await ollama.PostAsJsonAsync("/api/chat", new
+        {
+            model = config.Model, think = false, stream = false, keep_alive = -1,
+            format = schema, options = new { num_ctx = 4096, num_predict = 256, temperature = 0.55 },
+            messages = new[] { new { role = "system", content = instruction }, new { role = "user", content = prompt } }
+        }, Json, token);
+        response.EnsureSuccessStatusCode();
+        using var envelope = await response.Content.ReadFromJsonAsync<JsonDocument>(Json, token);
+        try
+        {
+            return JsonSerializer.Deserialize<T>(
+                envelope!.RootElement.GetProperty("message").GetProperty("content").GetString() ?? "", Json);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private async Task<bool> GenerateChoice(QuizJob job, CancellationToken token)
+    {
+        var topic = job.Topic!;
+        var rules = topic.Rules;
+        if (rules.Options is not { Length: 4 } || string.IsNullOrWhiteSpace(rules.Correct)) return false;
+        var prompt = JsonSerializer.Serialize(new
+        {
+            evidence = topic.Evidence, stem = rules.Wording.Replace("{value}", "____"),
+            options = rules.Options, correct_answer = rules.Correct
+        }, Json);
+        var result = await AskModel<ChoiceOutput>(ChoiceSchema,
+            "Write one four-option multiple-choice quiz item. Use the supplied stem with its single ____ blank. " +
+            "Include exactly the four supplied options in any order, and identify the correct option by its exact text.",
+            prompt, token);
+        if (result is not { Question: { Length: >= 5 and <= 300 }, Choices.Length: 4 }
+            || result.CorrectAnswer != rules.Correct
+            || !result.Choices.Order(StringComparer.Ordinal).SequenceEqual(rules.Options.Order(StringComparer.Ordinal))) return false;
+        return await Rpc<bool>("sp_quiz_finish_choices", new
+        {
+            attempt_id = job.Id, claim_token = job.Token, question = result.Question.Trim(),
+            options = result.Choices, correct_answer = result.CorrectAnswer
+        }, token);
+    }
+
+    private async Task<bool> GenerateLegacy(QuizJob job, CancellationToken token)
+    {
+        var challenge = QuizChallenge.FromTopic(job.Topic!);
+        var output = await AskModel<QuizOutput>(OutputSchema,
+            "Write one short True/False statement and its boolean answer. Use only the supplied claim and wording.",
+            challenge.Prompt, token);
+        return challenge.Accepts(output) && await Finish(job, output, token);
+    }
+
     private async Task Generate(QuizJob job, CancellationToken token)
     {
         var clock = Stopwatch.StartNew();
+        var format = job.Football ? "four-choice" : "legacy";
         for (int retry = 0; retry < 3 && job.Topic != null; ++retry)
         {
-            var challenge = QuizChallenge.FromTopic(job.Topic);
-            using var response = await ollama.PostAsJsonAsync("/api/chat", new
+            bool published = job.Football ? await GenerateChoice(job, token) : await GenerateLegacy(job, token);
+            if (published)
             {
-                model = config.Model, think = false, stream = false, keep_alive = -1,
-                format = OutputSchema, options = new { num_ctx = 4096, num_predict = 96, temperature = 0.55 },
-                messages = new[]
-                {
-                    new { role = "system", content = "Write one short True/False statement and its boolean answer. Use only the supplied claim and wording." },
-                    new { role = "user", content = challenge.Prompt }
-                }
-            }, Json, token);
-            response.EnsureSuccessStatusCode();
-            using var envelope = await response.Content.ReadFromJsonAsync<JsonDocument>(Json, token);
-            QuizOutput? output;
-            try
-            {
-                output = JsonSerializer.Deserialize<QuizOutput>(
-                    envelope!.RootElement.GetProperty("message").GetProperty("content").GetString() ?? "", Json);
-            }
-            catch (JsonException) { continue; }
-            if (!challenge.Accepts(output)) continue;
-            if (await Finish(job, output, token))
-            {
-                logger.LogInformation("Published quiz {Attempt} in {Elapsed} ms after {Calls} Ollama call(s).",
-                    job.Id, clock.ElapsedMilliseconds, retry + 1);
+                logger.LogInformation("Published {Format} quiz {Attempt} in {Elapsed} ms after {Calls} Ollama call(s).",
+                    format, job.Id, clock.ElapsedMilliseconds, retry + 1);
                 return;
             }
         }
         await Finish(job, null, token);
-        logger.LogWarning("Quiz {Attempt} had no supported generated statement.", job.Id);
+        logger.LogWarning("No eligible {Format} item published for {Attempt} (topic supplied: {HasTopic}).",
+            format, job.Id, job.Topic != null);
     }
 }
 
-internal sealed record QuizJob(Guid Id, Guid Token, string TeamId, QuizTopic? Topic);
+internal sealed record QuizJob(Guid Id, Guid Token, string TeamId, QuizTopic? Topic, bool Football);
+internal sealed record ChoiceOutput(string Question, string[] Choices, string CorrectAnswer);
 internal sealed record QuizTopic(string Evidence, QuizRules Rules);
-internal sealed record QuizRules(string Form, string Wording, string Pattern, string? Correct, string? Decoy);
+internal sealed record QuizRules(string Form, string Wording, string Pattern, string? Correct, string? Decoy, string[]? Options);
 internal sealed record QuizOutput(string Statement, bool Answer);
 
 internal sealed record QuizChallenge(string Prompt, string Pattern, bool Answer)

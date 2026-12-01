@@ -30,38 +30,6 @@ class MainScreen extends StatelessWidget {
             MaterialPageRoute<void>(builder: (_) => const TrainerScreen()),
           ),
         ),
-        IconButton(
-          tooltip: 'Your permanent team',
-          icon: const Icon(Icons.groups_outlined),
-          onPressed: () {
-            final team = TeamScope.of(context).team!;
-            showDialog<void>(
-              context: context,
-              useRootNavigator: false,
-              builder: (context) => AlertDialog(
-                title: Text(team.displayName),
-                content: Text(
-                  '${team.colorName} team\n\nYour choice stays with this account.',
-                ),
-                actions: [
-                  IconButton(
-                    tooltip: 'Your player profile',
-                    icon: const Icon(Icons.account_circle_outlined),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const TrainerScreen(),
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Close'),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
         TextButton.icon(
           // Display text beside the logout icon.
           icon: const Icon(Icons.logout, size: 20),
