@@ -67,18 +67,45 @@ class NearbyPanel extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(controller.status, key: const ValueKey('nearby-status')),
+              if (controller.hats case final radio?) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Bluetooth chat',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (!controller.running)
+                  Text(
+                    controller.busy
+                        ? 'Starting Bluetooth discovery...'
+                        : 'Turn on Nearby on both phones to chat and share earned stickers.',
+                  ),
+                if (controller.running && !radio.socketsSupported)
+                  const Text('Bluetooth chat is unavailable on this device.'),
+                if (controller.running && radio.socketsSupported) ...[
+                  if (radio.profile?.username == null)
+                    const Text(
+                      'Open your trainer profile online once to save your username for Bluetooth chat.',
+                    )
+                  else if (radio.chats.isEmpty)
+                    Text(
+                      controller.peers.isEmpty
+                          ? 'Looking for players. Keep Nearby on and SP open on both phones.'
+                          : 'Waiting for a chat username. Both phones need a version of SP with Bluetooth chat.',
+                    ),
+                  for (final chat in radio.chats)
+                    PlayerChatTile(
+                      key: ValueKey((chat, chat.id)),
+                      chat: chat,
+                      earned: radio.profile?.stickers ?? const [],
+                    ),
+                ],
+              ],
               if (controller.peers.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 _detectedPlayers(context),
               ],
               if (controller.hats case final radio?
                   when controller.running) ...[
-                for (final chat in radio.chats)
-                  PlayerChatTile(
-                    key: ValueKey((chat, chat.id)),
-                    chat: chat,
-                    earned: radio.profile?.stickers ?? const [],
-                  ),
                 if (radio.greeting case final greeting?) Text(greeting),
                 if (radio.status case final status?) Text(status),
                 if (radio.replyTo case final sender?

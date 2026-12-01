@@ -30,6 +30,7 @@ class PlayerChat {
   final messages = <ChatLine>[];
   bool sending = false;
   String? _connecting;
+  bool _useDiscoveryLink = false;
 
   void _start(String request, InviteState phase) {
     id = request;
@@ -47,13 +48,21 @@ class PlayerChat {
   Future<void> request() async {
     if (state != InviteState.idle) return;
     final token = NearbyProtocol.randomId();
+    _useDiscoveryLink = false;
     _start(token, InviteState.outgoing);
-    if (!await signal({'type': 'player_invite', 'id': token}) && id == token) {
+    if (!await signal({'type': 'player_invite', 'id': token, 'ble_chat': 1}) &&
+        id == token) {
       await end('Request could not be sent.', notifyPeer: false);
     }
   }
 
-  Future<void> receive(String type, String token, Object? psm) async {
+  Future<void> receive(
+    String type,
+    String token,
+    Object? psm, {
+    bool bleChat = false,
+    Object? message,
+  }) async {
     if (type == 'player_invite') {
       if (token == id) return;
       // Both players can tap at once. Keep the same invitation on both phones.
@@ -68,6 +77,7 @@ class PlayerChat {
         return;
       }
       _lastIncoming = DateTime.now();
+      _useDiscoveryLink = bleChat;
       _start(token, InviteState.incoming);
       return;
     }
@@ -76,11 +86,31 @@ class PlayerChat {
       await end('Connection ended.', notifyPeer: false);
       return;
     }
+    if (_useDiscoveryLink && type == 'player_message') {
+      if (state == InviteState.connected) event('message', message);
+      return;
+    }
+    if (_useDiscoveryLink &&
+        type == 'player_ready' &&
+        state == InviteState.opening) {
+      event('connected', null);
+      return;
+    }
     if (type == 'player_accept' && state == InviteState.outgoing) {
       _start(token, InviteState.opening);
+      _useDiscoveryLink = bleChat;
+      if (_useDiscoveryLink) {
+        if (await signal({'type': 'player_ready', 'id': token})) {
+          if (id == token) event('connected', null);
+        } else if (id == token) {
+          await end('Bluetooth chat could not open.');
+        }
+        return;
+      }
       if (!central) await _listen(token);
     } else if (type == 'player_port' &&
         state == InviteState.opening &&
+        !_useDiscoveryLink &&
         central &&
         psm is int &&
         psm > 0 &&
@@ -110,11 +140,15 @@ class PlayerChat {
     if (state != InviteState.incoming) return;
     final token = id!;
     _start(token, InviteState.opening);
-    if (!await signal({'type': 'player_accept', 'id': token})) {
+    if (!await signal({
+      'type': 'player_accept',
+      'id': token,
+      if (_useDiscoveryLink) 'ble_chat': 1,
+    })) {
       if (id == token) await end('Could not accept request.');
       return;
     }
-    if (!central && id == token) await _listen(token);
+    if (!_useDiscoveryLink && !central && id == token) await _listen(token);
   }
 
   Future<void> _listen(String token) async {
@@ -189,13 +223,21 @@ class PlayerChat {
     sending = true;
     changed();
     try {
-      await native.invokeMethod<void>('send', {
-        'id': token,
-        'body': jsonEncode({
-          'kind': sticker ? 'sticker' : 'text',
-          'value': value,
-        }),
+      final body = jsonEncode({
+        'kind': sticker ? 'sticker' : 'text',
+        'value': value,
       });
+      if (_useDiscoveryLink) {
+        if (!await signal({
+          'type': 'player_message',
+          'id': token,
+          'body': body,
+        })) {
+          throw StateError('Bluetooth send failed');
+        }
+      } else {
+        await native.invokeMethod<void>('send', {'id': token, 'body': body});
+      }
       if (id != token) return false;
       _add(true, sticker, value);
       return true;
@@ -217,9 +259,11 @@ class PlayerChat {
     messages.clear();
     changed();
     if (token == null) return;
-    final closing = native
-        .invokeMethod<void>('close', {'id': token})
-        .catchError((Object _) {});
+    final closing = _useDiscoveryLink
+        ? Future<void>.value()
+        : native
+              .invokeMethod<void>('close', {'id': token})
+              .catchError((Object _) {});
     if (notifyPeer) await signal({'type': 'player_end', 'id': token});
     await closing;
   }

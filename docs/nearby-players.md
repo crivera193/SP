@@ -9,7 +9,7 @@ committing and pushing this checked work to SP main using crivera193.
 
 Open the updated app online once per signed-in account so it can save the trainer username, earned sticker IDs and Nearby settings on that phone. Then both players can turn off Wi-Fi and cellular data, keep SP in the foreground, and enable Nearby with Bluetooth permission.
 
-Select a nearby username. The other player sees "username wants to connect" and can accept or decline. Discovery and invitations use Bluetooth LE. After acceptance the app opens an encrypted L2CAP channel directly between the two phones. The operating system may ask the players to pair. Android requires version 10 or later for this socket.
+Select a nearby username. The other player sees "username wants to connect" and can accept or decline. Discovery and invitations use Bluetooth LE. Updated peers confirm acceptance and carry chat messages on the encrypted Bluetooth LE session that delivered the invitation. When one phone uses the earlier chat protocol, SP attempts the original L2CAP socket. The operating system may ask the players to pair. Android requires version 10 or later for this socket.
 
 Either player can send text or share an earned sticker in the conversation. Sharing displays the sticker inline and preserves collection ownership. Disconnecting clears the conversation on each phone. A chat invitation is independent of the verified-friend location feature.
 

@@ -43,6 +43,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nearby-players')));
       await tester.pumpAndSettle();
       expect(find.text('Nearby players off'), findsOneWidget);
+      expect(find.text('Bluetooth chat'), findsOneWidget);
+      expect(
+        find.textContaining('Turn on Nearby on both phones'),
+        findsOneWidget,
+      );
       expect(find.text('Turn on'), findsOneWidget);
       expect(find.text('Send'), findsNothing);
       expect(find.byType(TextField), findsNothing);

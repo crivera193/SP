@@ -194,7 +194,7 @@ class BleNearbyRadio implements NearbyRadio {
         if (_service != service || payload.bytes == null) return;
         final link = _connections[payload.peerId];
         if (link == null ||
-            payload.bytes!.length > 1024 ||
+            payload.bytes!.length > 8192 ||
             link.incoming >= 8) {
           return;
         }
@@ -455,6 +455,7 @@ class BleNearbyRadio implements NearbyRadio {
     if (_service != service || _connections[link.id] != link) return;
     final data = jsonDecode(utf8.decode(bytes));
     if (data is! Map<String, dynamic>) return;
+    if (bytes.length > 1024 && data['type'] != 'player_message') return;
     if (data case {
       'type': 'hello',
       'session': final String session,
@@ -475,6 +476,7 @@ class BleNearbyRadio implements NearbyRadio {
       link.lastSeen = DateTime.now();
       final name = data['socket_user'];
       if (socketsSupported &&
+          NearbyProfile.validName(profile?.username) &&
           NearbyProfile.validName(name) &&
           (link.chat == null ||
               (link.chat!.state == InviteState.idle &&
@@ -532,7 +534,13 @@ class BleNearbyRadio implements NearbyRadio {
     if (id is! String || !_uuid.hasMatch(id)) return;
     final type = data['type'];
     if (type is String && type.startsWith('player_')) {
-      await link.chat?.receive(type, id, data['psm']);
+      await link.chat?.receive(
+        type,
+        id,
+        data['psm'],
+        bleChat: data['ble_chat'] == 1,
+        message: data['body'],
+      );
       return;
     }
     if (data['type'] == 'hat_receipt' && _tips[id] == link.id) {
