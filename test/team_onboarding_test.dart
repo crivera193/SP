@@ -32,6 +32,7 @@ void main() {
     Size size = const Size(390, 844),
     double scale = 1,
     String account = 'a',
+    TrainerRepository? trainer,
     Widget child = const Scaffold(body: Text('MAIN APP')),
   }) async {
     tester.view.devicePixelRatio = 1;
@@ -49,6 +50,7 @@ void main() {
           child: TeamGate(
             key: ValueKey(account),
             repository: repo,
+            registrationTrainer: trainer,
             onSignOut: () async {},
             child: child,
           ),
@@ -76,40 +78,102 @@ void main() {
     }
   }
 
-  testWidgets(
-    'new player chooses a team, sees its spotlight, then saves a username',
-    (tester) async {
-      final trainer = _RegistrationTrainer();
-      await open(
-        tester,
-        MemoryTeams(),
-        child: RegistrationProfileGate(
-          repository: trainer,
-          child: const Text('MAIN APP'),
-        ),
-      );
-      expect(find.byType(RegistrationUsernameScreen), findsNothing);
+  testWidgets('Back to hats keeps the username and saves only the final hat', (
+    tester,
+  ) async {
+    final trainer = _RegistrationTrainer();
+    final teams = MemoryTeams();
+    await open(tester, teams, trainer: trainer);
+    expect(find.byType(RegistrationUsernameScreen), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('team-art_stuff')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Choose team'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<RegistrationUsernameScreen>(
+            find.byType(RegistrationUsernameScreen),
+          )
+          .teamColor,
+      artStuff.color,
+    );
+    expect(find.bySemanticsLabel('Forward-facing Vaquero'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Vaquero7');
+    await tester.tap(find.text('Back to hats'));
+    await tester.pump();
+    expect(find.text('Choose your team'), findsOneWidget);
+    expect(teams.writes, 0);
+    expect(trainer.username, isNull);
+    await tester.tap(find.byKey(const ValueKey('team-health_science')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Choose team'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vaquero7'), findsOneWidget);
+    expect(
+      tester
+          .widget<RegistrationUsernameScreen>(
+            find.byType(RegistrationUsernameScreen),
+          )
+          .teamColor,
+      healthScience.color,
+    );
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(trainer.username, 'vaquero7');
+    expect(teams.saved, healthScience);
+    expect(teams.writes, 1);
+    expect(find.text('MAIN APP'), findsOneWidget);
+  });
+
+  testWidgets('a returning player can revisit their permanent hat', (
+    tester,
+  ) async {
+    final teams = MemoryTeams()..saved = artStuff;
+    await open(tester, teams, trainer: _RegistrationTrainer());
+    await tester.tap(find.text('Back to hats'));
+    await tester.pump();
+    expect(find.text('Your team'), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-health_science')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('team-art_stuff')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RegistrationUsernameScreen), findsOneWidget);
+    expect(teams.writes, 0);
+  });
+
+  testWidgets('an interrupted team save resumes after the saved username', (
+    tester,
+  ) async {
+    final trainer = _RegistrationTrainer();
+    final teams = MemoryTeams()..saveFails = true;
+    await open(tester, teams, trainer: trainer);
+    Future<void> chooseHat() async {
       await tester.tap(find.byKey(const ValueKey('team-art_stuff')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('Choose team'));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<RegistrationUsernameScreen>(
-              find.byType(RegistrationUsernameScreen),
-            )
-            .teamColor,
-        artStuff.color,
-      );
-      expect(find.bySemanticsLabel('Forward-facing Vaquero'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Vaquero7');
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(trainer.username, 'vaquero7');
-      expect(find.text('MAIN APP'), findsOneWidget);
-    },
-  );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    await chooseHat();
+    await tester.enterText(find.byType(TextField), 'Vaquero7');
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    expect(trainer.username, 'vaquero7');
+    expect(find.textContaining('Your choice was not saved'), findsOneWidget);
+    expect(find.text('MAIN APP'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    teams.saveFails = false;
+    await open(tester, teams, trainer: trainer);
+    await chooseHat();
+    expect(find.text('MAIN APP'), findsOneWidget);
+    expect(teams.saved, artStuff);
+  });
 
   testWidgets(
     'all hats show info; cancel and system back never save or bypass',
@@ -210,9 +274,7 @@ void main() {
     },
   );
 
-  testWidgets('SP app bar has one trainer profile action', (
-    tester,
-  ) async {
+  testWidgets('SP app bar has one trainer profile action', (tester) async {
     await open(
       tester,
       MemoryTeams()..saved = artStuff,

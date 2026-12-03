@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../teams/team_membership.dart';
+import '../teams/game_team.dart';
+import '../teams/team_selection_screen.dart';
 import '../trainer/trainer_profile.dart';
 
 class RegistrationProfileGate extends StatefulWidget {
@@ -9,9 +11,11 @@ class RegistrationProfileGate extends StatefulWidget {
     super.key,
     required this.repository,
     required this.child,
+    required this.onSignOut,
   });
   final TrainerRepository repository;
   final Widget child;
+  final Future<void> Function() onSignOut;
   @override
   State<RegistrationProfileGate> createState() =>
       _RegistrationProfileGateState();
@@ -19,10 +23,16 @@ class RegistrationProfileGate extends StatefulWidget {
 
 class _RegistrationProfileGateState extends State<RegistrationProfileGate> {
   late Future<TrainerSnapshot> profile = widget.repository.load();
-  bool completed = false;
+  bool usernameSaved = false;
+  bool reviewingHats = false;
+  GameTeam? draftHat;
+  String draftName = '';
 
   Future<bool> save(String username) async {
+    final membership = TeamScope.of(context);
+    final hat = membership.team ?? draftHat!;
     final snapshot = await widget.repository.load();
+    if (!mounted) return false;
     final p = snapshot.profile;
     if (p['username'] == null) {
       try {
@@ -37,18 +47,21 @@ class _RegistrationProfileGateState extends State<RegistrationProfileGate> {
           revision: p['revision'] as int,
         );
       } on PostgrestException catch (error) {
-        if (error.code == 'PT409' && error.message.contains('already taken'))
+        if (error.code == 'PT409' && error.message.contains('already taken')) {
           return false;
+        }
         rethrow;
       }
     }
-    if (mounted) setState(() => completed = true);
+    if (!mounted) return false;
+    if (membership.team == null) await membership.choose(hat);
+    if (mounted) setState(() => usernameSaved = true);
     return true;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (completed) return widget.child;
+    final membership = TeamScope.of(context);
     return FutureBuilder<TrainerSnapshot>(
       future: profile,
       builder: (context, result) {
@@ -63,13 +76,37 @@ class _RegistrationProfileGateState extends State<RegistrationProfileGate> {
             ),
           );
         }
-        if (!result.hasData)
+        if (!result.hasData) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
-        if (result.data!.profile['username'] != null) return widget.child;
+        }
+        if (usernameSaved || result.data!.profile['username'] != null) {
+          if (membership.team != null) return widget.child;
+          return TeamSelectionScreen(
+            membership: membership,
+            onSignOut: widget.onSignOut,
+          );
+        }
+        final hat = membership.team ?? draftHat;
+        if (hat == null || reviewingHats) {
+          return TeamSelectionScreen(
+            membership: membership,
+            onSignOut: widget.onSignOut,
+            selectedHat: hat,
+            onSelected: (choice) => setState(() {
+              draftHat = choice;
+              reviewingHats = false;
+            }),
+          );
+        }
         return RegistrationUsernameScreen(
-          teamColor: TeamScope.of(context).team!.color,
+          teamColor: hat.color,
+          initialUsername: draftName,
+          onBackToHats: (name) => setState(() {
+            draftName = name;
+            reviewingHats = true;
+          }),
           saveUsername: save,
         );
       },
@@ -82,9 +119,13 @@ class RegistrationUsernameScreen extends StatefulWidget {
     super.key,
     required this.teamColor,
     required this.saveUsername,
+    required this.onBackToHats,
+    this.initialUsername = '',
   });
   final Color teamColor;
   final Future<bool> Function(String) saveUsername;
+  final ValueChanged<String> onBackToHats;
+  final String initialUsername;
 
   @override
   State<RegistrationUsernameScreen> createState() =>
@@ -92,7 +133,7 @@ class RegistrationUsernameScreen extends StatefulWidget {
 }
 
 class _RegistrationUsernameState extends State<RegistrationUsernameScreen> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initialUsername);
   bool _checking = false;
   String? _error;
 
@@ -115,11 +156,13 @@ class _RegistrationUsernameState extends State<RegistrationUsernameScreen> {
     });
     try {
       final saved = await widget.saveUsername(username);
-      if (mounted && !saved)
+      if (mounted && !saved) {
         setState(() => _error = 'That username is already taken.');
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Could not save your username. Try again.');
+      }
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -143,6 +186,19 @@ class _RegistrationUsernameState extends State<RegistrationUsernameScreen> {
       ),
       child: Scaffold(
         backgroundColor: surface,
+        appBar: AppBar(
+          backgroundColor: surface,
+          automaticallyImplyLeading: false,
+          titleSpacing: 8,
+          title: TextButton.icon(
+            onPressed: _checking
+                ? null
+                : () => widget.onBackToHats(_controller.text),
+            style: TextButton.styleFrom(foregroundColor: paper),
+            icon: const BackButtonIcon(),
+            label: const Text('Back to hats'),
+          ),
+        ),
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(

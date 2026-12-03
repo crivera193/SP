@@ -19,10 +19,12 @@ void main() {
                     MaterialPageRoute(
                       builder: (_) => RegistrationUsernameScreen(
                         teamColor: Colors.amber,
+                        onBackToHats: (_) => Navigator.of(context).pop(),
                         saveUsername: (name) async {
                           checked.add(name);
-                          if (name == 'cowboy_7')
+                          if (name == 'cowboy_7') {
                             Navigator.of(context).pop(name);
+                          }
                           return name == 'cowboy_7';
                         },
                       ),

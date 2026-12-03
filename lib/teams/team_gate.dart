@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import '../auth/registration_username_screen.dart';
+import '../trainer/trainer_profile.dart';
 import 'team_membership.dart';
 import 'team_selection_screen.dart';
 
@@ -13,11 +15,13 @@ class TeamGate extends StatefulWidget {
     required this.onSignOut,
     required this.child,
     this.offlineNearby,
+    this.registrationTrainer,
   });
   final TeamRepository repository;
   final Future<void> Function() onSignOut;
   final Widget child;
   final Widget? offlineNearby;
+  final TrainerRepository? registrationTrainer;
   @override
   State<TeamGate> createState() => _TeamGateState();
 }
@@ -61,6 +65,16 @@ class _TeamGateState extends State<TeamGate> {
           builder: (context) => ListenableBuilder(
             listenable: membership,
             builder: (context, _) {
+              final trainer = widget.registrationTrainer;
+              if (trainer != null &&
+                  membership.phase != TeamPhase.loading &&
+                  membership.phase != TeamPhase.error) {
+                return RegistrationProfileGate(
+                  repository: trainer,
+                  onSignOut: widget.onSignOut,
+                  child: widget.child,
+                );
+              }
               if (membership.phase == TeamPhase.assigned) return widget.child;
               if (membership.phase == TeamPhase.missing ||
                   membership.phase == TeamPhase.saving) {

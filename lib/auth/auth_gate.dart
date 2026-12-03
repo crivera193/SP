@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../screens/main_screen.dart';
 import 'login_screen.dart';
-import 'registration_username_screen.dart';
 import '../trainer/trainer_profile.dart';
 import '../teams/team_gate.dart';
 import '../teams/team_membership.dart';
@@ -79,9 +78,11 @@ class AuthGate extends StatelessWidget {
             key: ValueKey('bluetooth-${user.id}'),
             account: user.id,
           ),
-          child: user.userMetadata?['team_first_registration'] == true
-              ? RegistrationProfileGate(repository: SupabaseTrainerRepository(client), child: const MainScreen())
-              : const MainScreen(),
+          registrationTrainer:
+              user.userMetadata?['team_first_registration'] == true
+              ? SupabaseTrainerRepository(client)
+              : null,
+          child: const MainScreen(),
         );
       },
     );

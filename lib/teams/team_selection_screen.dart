@@ -16,10 +16,14 @@ class TeamSelectionScreen extends StatefulWidget {
     super.key,
     required this.membership,
     required this.onSignOut,
+    this.onSelected,
+    this.selectedHat,
   });
 
   final TeamMembership membership;
   final Future<void> Function() onSignOut;
+  final ValueChanged<GameTeam>? onSelected;
+  final GameTeam? selectedHat;
 
   @override
   State<TeamSelectionScreen> createState() => _TeamSelectionScreenState();
@@ -35,8 +39,13 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
   bool _sceneFailed = false;
   int _assetAttempt = 0;
 
+  List<GameTeam> get _hats {
+    final saved = widget.membership.team;
+    return saved == null ? widget.membership.choices : [saved];
+  }
+
   TeamSelectionGame _createGame() => TeamSelectionGame(
-    teams: widget.membership.choices,
+    teams: _hats,
     onAssetError: () {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -56,7 +65,7 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
   @override
   void didUpdateWidget(covariant TeamSelectionScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _game.teams = widget.membership.choices;
+    _game.teams = _hats;
   }
 
   @override
@@ -102,7 +111,7 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
     _dialogOpen = true;
     _game.pauseEngine();
 
-    await showDialog<void>(
+    final preview = await showDialog<bool>(
       context: context,
       useRootNavigator: false,
       barrierDismissible: false,
@@ -119,6 +128,7 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
         child: TeamConfirmationDialog(
           team: team,
           membership: widget.membership,
+          preview: widget.onSelected != null,
         ),
       ),
     );
@@ -126,6 +136,10 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
     if (!mounted) return;
 
     _dialogOpen = false;
+    if (preview == true) {
+      widget.onSelected!(team);
+      return;
+    }
 
     if (WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -227,10 +241,12 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
 
                                 const SizedBox(height: 12),
 
-                                const Text(
-                                  'Choose your team',
+                                Text(
+                                  widget.membership.team == null
+                                      ? 'Choose your team'
+                                      : 'Your team',
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontFamily: 'DMSerifDisplay',
                                     fontSize: 38,
                                     height: 1.1,
@@ -239,15 +255,16 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
 
                                 const SizedBox(height: 14),
 
-                                const Text(
-                                  'What kind of Vaquero are you?',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: _muted,
-                                    height: 1.6,
-                                    fontSize: 14,
+                                if (widget.membership.team == null)
+                                  const Text(
+                                    'What kind of Vaquero are you?',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: _muted,
+                                      height: 1.6,
+                                      fontSize: 14,
+                                    ),
                                   ),
-                                ),
 
                                 const SizedBox(height: 16),
 
@@ -255,14 +272,9 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
 
                                 const SizedBox(height: 24),
 
-                    
                                 const SizedBox(height: 8),
 
-
-
                                 const SizedBox(height: 6),
-
-
 
                                 if (widget.membership.message
                                     case final message?)
@@ -293,7 +305,7 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
   Widget _buildTeamChoices() {
     return LayoutBuilder(
       builder: (context, bounds) {
-        final teams = widget.membership.choices;
+        final teams = _hats;
 
         if (teams.isEmpty) {
           return const SizedBox.shrink();
@@ -428,6 +440,10 @@ class _TeamSelectionScreenState extends State<TeamSelectionScreen>
                                       : () => _inspect(team),
                                   style: TextButton.styleFrom(
                                     foregroundColor: team.color,
+                                    backgroundColor:
+                                        team.id == widget.selectedHat?.id
+                                        ? team.color.withValues(alpha: .15)
+                                        : null,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 2,
                                       vertical: 12,
@@ -468,9 +484,11 @@ class TeamConfirmationDialog extends StatelessWidget {
     super.key,
     required this.team,
     required this.membership,
+    this.preview = false,
   });
 
   final GameTeam team;
+  final bool preview;
   final TeamMembership membership;
 
   @override
@@ -554,6 +572,10 @@ class TeamConfirmationDialog extends StatelessWidget {
                     membership.busy || membership.phase == TeamPhase.error
                     ? null
                     : () async {
+                        if (preview) {
+                          Navigator.of(context).pop(true);
+                          return;
+                        }
                         await membership.choose(team);
 
                         if (context.mounted &&
@@ -567,7 +589,9 @@ class TeamConfirmationDialog extends StatelessWidget {
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Choose team'),
+                    : Text(
+                        membership.team == null ? 'Choose team' : 'Continue',
+                      ),
               ),
             ],
           ),

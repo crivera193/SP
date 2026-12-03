@@ -9,7 +9,12 @@ configuration were transferred.
 
 After authentication, the account-keyed `TeamGate` reads the saved team before
 mounting SP's existing map. Unassigned players inspect a floating hat or its named
-button and explicitly confirm a permanent choice. Canceling writes nothing.
+button. During team-first registration, choosing a hat previews its color on the
+username screen. **Back to hats** preserves the draft username and highlights
+the previous choice. **Continue** saves the username and then the permanent
+team. If the team save is interrupted, registration resumes at hat selection.
+Players who already have a permanent team can revisit their own hat while
+finishing their username. Other team selection flows save on confirmation.
 Assigned players skip selection and can see their team in the trainer profile.
 Signing out discards the account's nested navigator, including dialogs. SP keeps
 its existing `@utrgv.edu` policy, auth storage, map, GPS and Bluetooth code.
