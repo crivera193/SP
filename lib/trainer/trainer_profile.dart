@@ -3,6 +3,12 @@ import 'stop_badges.dart';
 import '../nearby/nearby_profile.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+String? usernameFilterMessage(PostgrestException error) => switch (error.code) {
+  'PT422' => 'Please choose a different username.',
+  'PT503' => 'Unable to check this username. Please try again.',
+  _ => null,
+};
+
 class TrainerSnapshot {
   TrainerSnapshot(
     this.profile,

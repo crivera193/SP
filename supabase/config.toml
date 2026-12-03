@@ -1,0 +1,5 @@
+project_id = "SP"
+
+# Pure username check used by Postgres. No user data access or service key.
+[functions.username-filter]
+verify_jwt = false

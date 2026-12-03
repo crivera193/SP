@@ -27,6 +27,19 @@ first and reconcile lost responses. Late responses after disposal are ignored.
 
 ## Backend deployment prerequisite
 
+SP screens new and changed usernames using the `username-filter` Edge Function
+and AllProfanity 2.4.0 with the English and Spanish dictionaries. The database
+checks the complete handle, underscore-separated parts, and parts with leading
+or trailing numbers removed. A rejected write leaves the player in the form.
+A filter outage prevents new username writes until the check can run again.
+Editing another profile field keeps the existing username.
+
+The Edge Function and `20261202010000_sp_username_filter.sql` were deployed to
+SP on December 2, 2026. For a fresh deployment, deploy the function before the
+migration, which checks the live matcher before enabling the trigger.
+`supabase/tests/username_filter.sql` exercises signup and rename with rolled-back
+synthetic records.
+
 The migration `supabase/migrations/20261108010000_sp_permanent_teams.sql` was
 applied on November 8, 2026 to SP project `bsvcnndqvjizxgnxhxkd` (SProject_2.0)
 through the authenticated crivera193 Chrome/Supabase dashboard. Readback verified

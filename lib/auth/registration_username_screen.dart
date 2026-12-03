@@ -159,6 +159,14 @@ class _RegistrationUsernameState extends State<RegistrationUsernameScreen> {
       if (mounted && !saved) {
         setState(() => _error = 'That username is already taken.');
       }
+    } on PostgrestException catch (error) {
+      if (mounted) {
+        setState(
+          () => _error =
+              usernameFilterMessage(error) ??
+              'Could not save your username. Try again.',
+        );
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Could not save your username. Try again.');
@@ -240,6 +248,9 @@ class _RegistrationUsernameState extends State<RegistrationUsernameScreen> {
                     ),
                     TextField(
                       controller: _controller,
+                      onChanged: (_) {
+                        if (_error != null) setState(() => _error = null);
+                      },
                       enabled: !_checking,
                       autocorrect: false,
                       maxLength: 20,

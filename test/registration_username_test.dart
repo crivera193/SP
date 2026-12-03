@@ -1,6 +1,7 @@
 import 'package:campus_app/auth/registration_username_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   testWidgets(
@@ -22,6 +23,12 @@ void main() {
                         onBackToHats: (_) => Navigator.of(context).pop(),
                         saveUsername: (name) async {
                           checked.add(name);
+                          if (name == 'vaquero_mierda') {
+                            throw const PostgrestException(
+                              message: 'Please choose a different username.',
+                              code: 'PT422',
+                            );
+                          }
                           if (name == 'cowboy_7') {
                             Navigator.of(context).pop(name);
                           }
@@ -49,9 +56,12 @@ void main() {
       expect(checked, isEmpty);
       await submit('Taken');
       expect(find.text('That username is already taken.'), findsOneWidget);
+      await submit('Vaquero_mierda');
+      expect(find.text('Please choose a different username.'), findsOneWidget);
+      expect(find.text('Vaquero_mierda'), findsOneWidget);
       await submit('Cowboy_7');
       expect(result, 'cowboy_7');
-      expect(checked, ['taken', 'cowboy_7']);
+      expect(checked, ['taken', 'vaquero_mierda', 'cowboy_7']);
     },
   );
 }

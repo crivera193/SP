@@ -20,12 +20,14 @@ class _TrainerScreenState extends State<TrainerScreen>
   TrainerSnapshot? data;
   final form = GlobalKey<FormState>();
   final scroll = ScrollController();
+  final usernameFocus = FocusNode();
   final username = TextEditingController(),
       name = TextEditingController(),
       major = TextEditingController(),
       bio = TextEditingController();
   bool editing = false, busy = false, loading = false, again = false;
   String? error, notice, avatar;
+  String? usernameError;
   int editRevision = 0;
   @override
   void initState() {
@@ -93,6 +95,7 @@ class _TrainerScreenState extends State<TrainerScreen>
     editRevision = p['revision'] as int;
     setState(() {
       editing = true;
+      usernameError = null;
       username.text = p['username'] as String? ?? '';
       name.text = p['display_name'] as String;
       bio.text = p['bio'] as String;
@@ -106,10 +109,11 @@ class _TrainerScreenState extends State<TrainerScreen>
     if (!form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     final revision = editRevision;
+    final submittedUsername = username.text.trim().toLowerCase();
     setState(() => busy = true);
     try {
       await repo.save(
-        username: username.text.trim().toLowerCase(),
+        username: submittedUsername,
         name: name.text.trim(),
         bio: bio.text.trim(),
         major: major.text.trim(),
@@ -124,6 +128,17 @@ class _TrainerScreenState extends State<TrainerScreen>
       await refresh();
     } on PostgrestException catch (e) {
       if (mounted) {
+        final message = usernameFilterMessage(e);
+        if (message != null) {
+          if (username.text.trim().toLowerCase() == submittedUsername) {
+            setState(() {
+              usernameError = message;
+              error = null;
+            });
+            usernameFocus.requestFocus();
+          }
+          return;
+        }
         setState(
           () => error = e.code == 'PT409'
               ? (e.message.startsWith('Your profile changed')
@@ -142,7 +157,7 @@ class _TrainerScreenState extends State<TrainerScreen>
     } finally {
       if (mounted) {
         setState(() => busy = false);
-        if (scroll.hasClients) {
+        if (usernameError == null && scroll.hasClients) {
           unawaited(
             scroll.animateTo(
               0,
@@ -186,6 +201,7 @@ class _TrainerScreenState extends State<TrainerScreen>
     WidgetsBinding.instance.removeObserver(this);
     unawaited(subscription?.cancel());
     username.dispose();
+    usernameFocus.dispose();
     major.dispose();
     name.dispose();
     bio.dispose();
@@ -314,9 +330,16 @@ class _TrainerScreenState extends State<TrainerScreen>
                             TextFormField(
                               key: const ValueKey('trainer-username'),
                               controller: username,
+                              focusNode: usernameFocus,
+                              onChanged: (_) {
+                                if (usernameError != null) {
+                                  setState(() => usernameError = null);
+                                }
+                              },
                               maxLength: 20,
                               autocorrect: false,
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
+                                errorText: usernameError,
                                 labelText: 'Username',
                                 helperText:
                                     'Unique · letters, numbers and underscores',
