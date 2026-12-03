@@ -23,6 +23,7 @@ import '../player/cowboy_travel.dart';
 import '../player/latest_projection.dart';
 import '../player/cowboy_sprite.dart';
 import '../widgets/mapbox_configuration_notice.dart';
+import '../widgets/pixel_bug_button.dart';
 import '../nearby/nearby_controller.dart';
 import '../nearby/ble_nearby_radio.dart';
 import '../nearby/nearby_widgets.dart';
@@ -152,6 +153,7 @@ class _MapScreenState extends State<MapScreen>
   late final LatestProjection<Map<String, Offset>> _quizProjector;
   final _quizArea = QuizPlayArea();
   bool _quizOpen = false;
+  bool _pixelBugOn = false;
 
   final _travel = CowboyTravel();
 
@@ -1168,6 +1170,7 @@ class _MapScreenState extends State<MapScreen>
                   : QuizMarkers(
                       locations: _quizzes.points,
                       positions: positions,
+                      showCornerAnimation: _pixelBugOn,
                       canOpen: (point) => point.enabled,
                       onOpen: (point) => unawaited(_openQuiz(point)),
                     ),
@@ -1211,6 +1214,12 @@ class _MapScreenState extends State<MapScreen>
                   mainAxisSize: MainAxisSize.min,
 
                   children: [
+                    PixelBugButton(
+                      enabled: _pixelBugOn,
+                      onPressed: () =>
+                          setState(() => _pixelBugOn = !_pixelBugOn),
+                    ),
+                    const SizedBox(height: 10),
                     // GPS-follow button.
                     FloatingActionButton.small(
                       heroTag: 'campus-follow',
