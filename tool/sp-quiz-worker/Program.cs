@@ -62,6 +62,7 @@ internal sealed class QuizWorker(WorkerConfiguration config, ILogger<QuizWorker>
         BaseAddress = new Uri($"http://127.0.0.1:{config.OllamaPort}"),
         Timeout = TimeSpan.FromSeconds(15)
     };
+    private int chatCalls;
     private Process? process;
     private SafeFileHandle? processGroup;
 
@@ -281,7 +282,7 @@ internal sealed class QuizWorker(WorkerConfiguration config, ILogger<QuizWorker>
     }
 
     private Task<QuizJob?> Claim(CancellationToken token) =>
-        Rpc<QuizJob>("sp_quiz_generation_claim_v2", new { }, token);
+        Rpc<QuizJob>("sp_quiz_claim_for_review", new { }, token);
 
     private Task<bool> Finish(QuizJob job, QuizOutput? output, CancellationToken token) =>
         Rpc<bool>("sp_quiz_generation_finish",
@@ -303,6 +304,7 @@ internal sealed class QuizWorker(WorkerConfiguration config, ILogger<QuizWorker>
     private async Task<T?> AskModel<T>(object schema, string instruction, string prompt, CancellationToken token)
         where T : class
     {
+        ++chatCalls;
         using var response = await ollama.PostAsJsonAsync("/api/chat", new
         {
             model = config.Model, think = false, stream = false, keep_alive = -1,
@@ -319,26 +321,107 @@ internal sealed class QuizWorker(WorkerConfiguration config, ILogger<QuizWorker>
         catch (JsonException) { return null; }
     }
 
+    private static readonly string[] QuestionStyles =
+    [
+        "Ask a concise knowledge question.",
+        "Describe a short concrete situation and ask the player to identify the answer.",
+        "Turn a detail in the evidence into a clue and ask the player to interpret it."
+    ];
+
+    private static readonly object ReviewSchema = new
+    {
+        type = "object",
+        properties = new { answer = new { type = "string" } },
+        required = new[] { "answer" },
+        additionalProperties = false
+    };
+
+    // These calculation templates assign operands per attempt. Preserve their
+    // labels in player-visible text even when the model omits them from its draft.
+    private static string CalculationGivens(string wording)
+    {
+        var lenses = Regex.Match(wording, @"\b(\d+(?:\.\d+)?)\s*[x×]\s+eyepiece\b.*?\b(\d+(?:\.\d+)?)\s*[x×]\s+objective\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (lenses.Success)
+            return $"The eyepiece is {lenses.Groups[1].Value}× and the objective is {lenses.Groups[2].Value}×.";
+        var ph = Regex.Matches(wording, @"\bpH\s+(\d+(?:\.\d+)?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (ph.Count == 2)
+            return $"Solution A has pH {ph[0].Groups[1].Value}. Solution B has pH {ph[1].Groups[1].Value}.";
+        return "";
+    }
+
     private async Task<bool> GenerateChoice(QuizJob job, CancellationToken token)
     {
         var topic = job.Topic!;
         var rules = topic.Rules;
         if (rules.Options is not { Length: 4 } || string.IsNullOrWhiteSpace(rules.Correct)) return false;
+        string givens = rules.Form == "fact" ? CalculationGivens(rules.Wording) : "";
         var prompt = JsonSerializer.Serialize(new
         {
-            evidence = topic.Evidence, stem = rules.Wording.Replace("{value}", "____"),
+            evidence = topic.Evidence, stem = rules.Wording.Replace("{value}", "____"), givens,
             options = rules.Options, correct_answer = rules.Correct
         }, Json);
-        var result = await AskModel<ChoiceOutput>(ChoiceSchema,
-            "Write one four-option multiple-choice quiz item. Use the supplied stem with its single ____ blank. " +
-            "Include exactly the four supplied options in any order, and identify the correct option by its exact text.",
+        bool directQuestion = rules.Form == "fact";
+        string instruction = directQuestion
+            ? QuestionStyles[Random.Shared.Next(QuestionStyles.Length)] +
+              " Write one stand-alone interrogative ending with a question mark. " +
+              "Use the reference stem only to identify the target and any assigned inputs. " +
+              "For a calculation, state the inputs, keep their relationships and units, and ask for the unknown. " +
+              "For a concept, use a clue or situation supported by the evidence. " +
+              "Never complete the reference sentence, include blanks, or reveal the answer in the question."
+            : "Write one four-option multiple-choice quiz item. Use the supplied stem with its single ____ blank.";
+        if (givens.Length > 0)
+            instruction = "The player will first see the exact givens supplied here. Write only the short question " +
+                "to follow those givens. Ask for the unknown indicated by the stem. Preserve the direction of " +
+                "comparisons. Use the labels from the givens and omit numbers from the question itself. End with ?.";
+        var result = await AskModel<ChoiceOutput>(ChoiceSchema, instruction +
+            " Include exactly the four supplied options in any order, and identify the correct option by its exact text.",
             prompt, token);
         if (result is not { Question: { Length: >= 5 and <= 300 }, Choices.Length: 4 }
             || result.CorrectAnswer != rules.Correct
             || !result.Choices.Order(StringComparer.Ordinal).SequenceEqual(rules.Options.Order(StringComparer.Ordinal))) return false;
-        return await Rpc<bool>("sp_quiz_finish_choices", new
+        string question = result.Question.Trim();
+        if (directQuestion)
         {
-            attempt_id = job.Id, claim_token = job.Token, question = result.Question.Trim(),
+            string answer = rules.Correct.Trim();
+            // Compare numeric answers across forms such as 100000 and 100,000.
+            string searchable = Regex.Replace(question, @"(?<=[0-9]),(?=[0-9]{3}(?:[^0-9]|$))", "");
+            string normalizedAnswer = Regex.Replace(answer, @"(?<=[0-9]),(?=[0-9]{3}(?:[^0-9]|$))", "");
+            string answerPattern = @"(?<![\p{L}\p{N}])" + Regex.Escape(normalizedAnswer) + @"(?![\p{L}\p{N}])";
+            if (!question.EndsWith('?') || question.Contains("__") || question.Contains("{value}") ||
+                Regex.IsMatch(searchable, answerPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            {
+                logger.LogInformation("Retrying quiz {Attempt}: the draft needs a direct question with the answer withheld.", job.Id);
+                return false;
+            }
+        }
+        if (givens.Length > 0)
+        {
+            // A model may repeat an assigned number but must not invent a new input.
+            const string number = @"\d+(?:\.\d+)?";
+            var inputs = Regex.Matches(givens, number).Select(m => m.Value).ToHashSet();
+            if (Regex.Matches(question, number).Any(m => !inputs.Contains(m.Value))) return false;
+            question = givens + " " + question;
+            if (question.Length > 300) return false;
+        }
+        // Preserve the assigned binary operand used to avoid repeated exercises.
+        if (rules.Form == "binary" && !question.Equals(
+            rules.Wording.Replace("{value}", "____"), StringComparison.OrdinalIgnoreCase)) return false;
+        var choices = result.Choices.ToArray();
+        Random.Shared.Shuffle(choices);
+        var review = await AskModel<ChoiceReview>(ReviewSchema,
+            "Solve the item as a player using only the visible question, choices, and standard subject knowledge. " +
+            "Return the exact text of the sole supported choice. Return an empty answer if it is ambiguous, " +
+            "incorrect, unsupported, gives the answer away, or needs information missing from the question.",
+            JsonSerializer.Serialize(new { question, choices }, Json), token);
+        if (review?.Answer != result.CorrectAnswer)
+        {
+            logger.LogInformation("Retrying quiz {Attempt}: the player-view review did not recover the expected answer.", job.Id);
+            return false;
+        }
+        return await Rpc<bool>("sp_quiz_publish_reviewed_choices", new
+        {
+            attempt_id = job.Id, claim_token = job.Token, question,
             options = result.Choices, correct_answer = result.CorrectAnswer
         }, token);
     }
@@ -354,6 +437,7 @@ internal sealed class QuizWorker(WorkerConfiguration config, ILogger<QuizWorker>
 
     private async Task Generate(QuizJob job, CancellationToken token)
     {
+        chatCalls = 0;
         var clock = Stopwatch.StartNew();
         var format = job.Football ? "four-choice" : "legacy";
         for (int retry = 0; retry < 3 && job.Topic != null; ++retry)
@@ -362,7 +446,7 @@ internal sealed class QuizWorker(WorkerConfiguration config, ILogger<QuizWorker>
             if (published)
             {
                 logger.LogInformation("Published {Format} quiz {Attempt} in {Elapsed} ms after {Calls} Ollama call(s).",
-                    format, job.Id, clock.ElapsedMilliseconds, retry + 1);
+                    format, job.Id, clock.ElapsedMilliseconds, chatCalls);
                 return;
             }
         }
@@ -373,6 +457,7 @@ internal sealed class QuizWorker(WorkerConfiguration config, ILogger<QuizWorker>
 }
 
 internal sealed record QuizJob(Guid Id, Guid Token, string TeamId, QuizTopic? Topic, bool Football);
+internal sealed record ChoiceReview(string Answer);
 internal sealed record ChoiceOutput(string Question, string[] Choices, string CorrectAnswer);
 internal sealed record QuizTopic(string Evidence, QuizRules Rules);
 internal sealed record QuizRules(string Form, string Wording, string Pattern, string? Correct, string? Decoy, string[]? Options);
