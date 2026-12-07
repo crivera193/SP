@@ -220,16 +220,7 @@ class _TrainerScreenState extends State<TrainerScreen>
       },
       child: Scaffold(
         backgroundColor: const Color(0xfff5f1e3),
-        appBar: AppBar(
-          title: const Text('Your trainer'),
-          actions: [
-            IconButton(
-              tooltip: 'Refresh trainer',
-              onPressed: busy ? null : refresh,
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
-        ),
+        appBar: AppBar(title: const Text('Your Vaquero')),
         body: d == null
             ? Center(
                 child: error == null
